@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="uz">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Ink Eye to Black Hole — Procedural Shader & Code Ticker</title>
+<title>Ink Eye to Black Hole — v2</title>
 <style>
   * {
     box-sizing: border-box;
@@ -14,7 +14,7 @@
   html, body {
     width: 100%;
     height: 100%;
-    background: #0a0a0c;
+    background: #08080a;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -22,32 +22,24 @@
     font-family: 'SF Mono', 'JetBrains Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
     -webkit-font-smoothing: antialiased;
     user-select: none;
+    -webkit-user-select: none;
     touch-action: manipulation;
   }
 
-  /* 9:16 vertical stage matching the reference video */
+  /* Responsive 9:16 vertical stage safe across desktop and iOS Safari */
   #stage {
     position: relative;
-    height: 100vh;
-    height: 100dvh;
-    aspect-ratio: 9 / 16;
+    width: min(100vw, 56.25dvh);
+    height: min(100dvh, 177.7778vw);
     max-width: 100vw;
-    max-height: 100dvh;
+    max-height: 100vh;
     background: #ffffff;
     overflow: hidden;
-    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+    box-shadow: 0 28px 90px rgba(0, 0, 0, 0.78);
     cursor: pointer;
   }
 
-  @media (max-aspect-ratio: 9/16) {
-    #stage {
-      width: 100vw;
-      height: auto;
-      aspect-ratio: 9 / 16;
-    }
-  }
-
-  /* Top 76% visual art area */
+  /* Top 76.5% visual canvas area */
   #artWrap {
     position: absolute;
     top: 0;
@@ -66,18 +58,17 @@
     display: block;
   }
 
-  /* Subtle blending feather at the seam between art and code */
   #seamFade {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 12%;
+    height: 11%;
     pointer-events: none;
     z-index: 4;
   }
 
-  /* Bottom 23.5% code ticker panel */
+  /* Bottom 23.5% dual-layer code ticker panel for razor-sharp light/dark wipe */
   #codePanel {
     position: absolute;
     left: 0;
@@ -89,24 +80,36 @@
     z-index: 5;
   }
 
-  #codeWipe {
+  .code-layer {
     position: absolute;
     inset: 0;
+    overflow: hidden;
     pointer-events: none;
+  }
+
+  .code-layer.light {
+    background: #ffffff;
     z-index: 1;
   }
 
-  #codeViewport {
+  .code-layer.dark {
+    background: #070709;
+    z-index: 2;
+    -webkit-clip-path: inset(100% 0 0 0);
+    clip-path: inset(100% 0 0 0);
+    opacity: 0;
+  }
+
+  .code-viewport {
     position: relative;
     width: 100%;
     height: 100%;
-    z-index: 2;
     overflow: hidden;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 100%);
     mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 100%);
   }
 
-  #codeTrack {
+  .code-track {
     position: absolute;
     left: 0;
     right: 0;
@@ -120,25 +123,25 @@
     display: flex;
     align-items: baseline;
     white-space: pre;
-    font-size: var(--code-fs, 12.5px);
-    line-height: var(--code-lh, 18.5px);
-    height: var(--code-lh, 18.5px);
+    font-size: var(--code-fs, 12px);
+    line-height: var(--code-lh, 18px);
+    height: var(--code-lh, 18px);
     letter-spacing: -0.01em;
   }
 
   .ln {
     display: inline-block;
     width: 3.1ch;
-    margin-right: 1.6ch;
+    margin-right: 1.5ch;
     text-align: right;
     flex-shrink: 0;
-    color: var(--ln-color, #9c9c9c);
     font-variant-numeric: tabular-nums;
   }
 
-  .tx {
-    color: var(--tx-color, #181818);
-  }
+  .code-layer.light .ln { color: #9c9c9c; }
+  .code-layer.light .tx { color: #161616; }
+  .code-layer.dark  .ln { color: #6c6c70; }
+  .code-layer.dark  .tx { color: #e8e8ec; }
 
   /* Minimal hover/paused-only HUD scrubber (invisible during normal playback) */
   #hud {
@@ -146,12 +149,12 @@
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 10px 14px 8px;
+    padding: 12px 12px 10px;
     z-index: 20;
     opacity: 0;
     transition: opacity 0.25s ease;
     pointer-events: none;
-    background: linear-gradient(to top, rgba(0,0,0,0.48), transparent);
+    background: linear-gradient(to top, rgba(0,0,0,0.68), transparent);
   }
 
   #stage:hover #hud,
@@ -163,23 +166,27 @@
   #hudRow {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     color: #fff;
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
-  #playBtn {
-    width: 24px;
+  .hud-btn {
     height: 24px;
+    min-width: 24px;
+    padding: 0 7px;
     border-radius: 999px;
-    border: 1px solid rgba(255,255,255,0.45);
-    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.42);
+    background: rgba(0,0,0,0.52);
     color: #fff;
     font-size: 10px;
-    display: grid;
-    place-items: center;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
     flex-shrink: 0;
+    white-space: nowrap;
   }
 
   #scrub {
@@ -187,7 +194,7 @@
     height: 3px;
     -webkit-appearance: none;
     appearance: none;
-    background: rgba(255,255,255,0.3);
+    background: rgba(255,255,255,0.32);
     border-radius: 99px;
     outline: none;
     cursor: pointer;
@@ -195,23 +202,28 @@
 
   #scrub::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 10px;
-    height: 10px;
+    width: 11px;
+    height: 11px;
     border-radius: 50%;
     background: #fff;
     cursor: pointer;
   }
 
   #timeLbl {
-    min-width: 70px;
+    min-width: 66px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 2px rgba(0,0,0,0.7);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.75);
+    flex-shrink: 0;
+  }
+
+  #fileInput {
+    display: none;
   }
 </style>
 </head>
 <body>
-  <div id="stage" title="Click or press Space to Pause/Play · Press R to Restart">
+  <div id="stage" title="Bosish / Space — Pauza · R — Qayta boshlash">
     <div id="artWrap">
       <canvas id="glCanvas"></canvas>
       <canvas id="inkCanvas"></canvas>
@@ -219,17 +231,25 @@
     </div>
 
     <div id="codePanel">
-      <div id="codeWipe"></div>
-      <div id="codeViewport">
-        <div id="codeTrack"></div>
+      <div class="code-layer light">
+        <div class="code-viewport">
+          <div class="code-track" id="codeTrackLight"></div>
+        </div>
+      </div>
+      <div class="code-layer dark" id="codeDarkLayer">
+        <div class="code-viewport">
+          <div class="code-track" id="codeTrackDark"></div>
+        </div>
       </div>
     </div>
 
     <div id="hud">
       <div id="hudRow">
-        <button id="playBtn" type="button" aria-label="Play or Pause">&#10074;&#10074;</button>
-        <input id="scrub" type="range" min="0" max="22" step="0.02" value="0" />
-        <span id="timeLbl">00:00 / 00:22</span>
+        <button id="playBtn" class="hud-btn" type="button" aria-label="Play or Pause">&#10074;&#10074;</button>
+        <input id="scrub" type="range" min="0" max="40" step="0.02" value="0" />
+        <span id="timeLbl">00:00 / 00:40</span>
+        <button id="pickBtn" class="hud-btn" type="button" title="Istalgan rasmni sinab ko'rish">Rasm</button>
+        <input id="fileInput" type="file" accept="image/*" />
       </div>
     </div>
   </div>
@@ -239,20 +259,28 @@
   'use strict';
 
   // =========================================================================
-  // 1. TIMELINE CONSTANTS & MATH HELPERS
+  // 1. SOZLAMALAR, TIMELINE VA MATEMATIK FUNKSIYALAR
   // =========================================================================
-  // ▼▼▼ RASMINGIZ: fayl nomini qo'shtirnoq ichiga yozing, masalan 'rasm.jpg' ▼▼▼
+  // ▼▼▼ Rasm fayl nomi (GitHub Pages'da index.html bilan bir papkada bo'lishi kerak) ▼▼▼
   const IMAGE_FILE = '1607B3F0-3938-4D1B-907D-3A73294CFD14.jpeg';
-  // Kamera yaqinlashadigan nuqta (ko'z): 0.5, 0.5 = rasm o'rtasi
-  const EYE_X = 0.5, EYE_Y = 0.5;
+  // Ko'z markazi koordinatalari (0.0..1.0): 0.5, 0.5 = rasm o'rtasi
+  const EYE_X = 0.5;
+  const EYE_Y = 0.5;
 
-  const DURATION = 22.0; // exact video loop length in seconds
+  // Umumiy sekin, ravon kino-loop davomiyligi (soniya)
+  const DURATION = 40.0;
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
   const smoothstep = (e0, e1, x) => {
+    if (e1 <= e0) return x >= e1 ? 1 : 0;
     const t = clamp((x - e0) / (e1 - e0), 0, 1);
     return t * t * (3 - 2 * t);
+  };
+  const smootherstep = (e0, e1, x) => {
+    if (e1 <= e0) return x >= e1 ? 1 : 0;
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * t * (t * (t * 6 - 15) + 10);
   };
   const easeInOutCubic = t => {
     t = clamp(t, 0, 1);
@@ -262,12 +290,21 @@
     t = clamp(t, 0, 1);
     return 1 - Math.pow(1 - t, 3);
   };
+  const easeInOutQuad = t => {
+    t = clamp(t, 0, 1);
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  };
   const easeInCubic = t => {
     t = clamp(t, 0, 1);
     return t * t * t;
   };
+  // Haqiqiy kino kamerasi kabi bir tekis seziladigan eksponensial zoom
+  const expZoom = (from, to, t) => {
+    const k = clamp(t, 0, 1);
+    return Math.exp(lerp(Math.log(Math.max(from, 1e-4)), Math.log(Math.max(to, 1e-4)), k));
+  };
 
-  // Deterministic PRNG (Mulberry32) so every frame & loop is reproducible
+  // Takrorlanadigan deterministik tasodifiylik (Mulberry32)
   function mulberry32(seed) {
     let a = seed >>> 0;
     return () => {
@@ -279,7 +316,6 @@
     };
   }
 
-  // Smooth value noise for organic ink modulation
   function hash1(n) {
     const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
     return x - Math.floor(x);
@@ -292,29 +328,29 @@
   }
 
   // =========================================================================
-  // 2. EXACT SCROLLING CODE LINES (transcribed from video lines 101–280)
+  // 2. PASTKI KOD LENTASI (dual-layer wipe: oq qog'oz -> qora koinot)
   // =========================================================================
   const CODE_BLOCKS = [
-    ['paper',   'origin',  'light',  'grain',    'tone',    'expose'],
-    ['dust',    'paper',   'point',  'weight',   'drift',   'scatter'],
-    ['grain',   'dust',    'angle',  'offset',   'scale',   'trace'],
-    ['trace',   'grain',   'depth',  'falloff',  'bias',    'rotate'],
-    ['thread',  'trace',   'spread', 'speed',    'gain',    'shade'],
-    ['stroke',  'thread',  'radius', 'phase',    'density', 'draw'],
-    ['drift',   'stroke',  'width',  'weight',   'curl',    'warp'],
-    ['fold',    'drift',   'angle',  'offset',   'scale',   'project'],
-    ['current', 'fold',    'depth',  'flow',     'bias',    'advect'],
-    ['ink',     'current', 'spread', 'speed',    'grain',   'stain'],
-    ['gravity', 'ink',     'mass',   'distance', 'pull',    'bend'],
-    ['pupil',   'gravity', 'width',  'shadow',   'depth',   'focus'],
-    ['iris',    'pupil',   'angle',  'radius',   'spin',    'orbit'],
-    ['shadow',  'iris',    'depth',  'falloff',  'bias',    'shade'],
-    ['eclipse', 'shadow',  'spread', 'speed',    'gain',    'bend'],
-    ['disc',    'eclipse', 'radius', 'phase',    'density', 'shear'],
-    ['plasma',  'disc',    'heat',   'pressure', 'glow',    'emit'],
-    ['light',   'plasma',  'angle',  'offset',   'scale',   'refract'],
-    ['core',    'light',   'depth',  'falloff',  'bias',    'collapse'],
-    ['halo',    'core',    'spread', 'speed',    'gain',    'radiate'],
+    ['paper',       'origin',      'light',   'grain',    'tone',    'expose'],
+    ['dust',        'paper',       'point',   'weight',   'drift',   'scatter'],
+    ['filament',    'dust',        'axis',    'taper',    'density', 'settle'],
+    ['split',       'filament',    'tension', 'curve',    'gap',     'part'],
+    ['accretion',   'split',       'radius',  'phase',    'shear',   'coil'],
+    ['horizon',     'accretion',   'mass',    'shadow',   'ring',    'condense'],
+    ['gaze',        'horizon',     'angle',   'drift',    'depth',   'recede'],
+    ['iris',        'gaze',        'fiber',   'crypt',    'tone',    'align'],
+    ['bloom',       'iris',        'patch',   'feather',  'grain',   'fill'],
+    ['portrait',    'bloom',       'luma',    'edge',     'breath',  'reveal'],
+    ['focus',       'portrait',    'center',  'pupil',    'calm',    'hold'],
+    ['dolly',       'focus',       'scale',   'rate',     'logZoom', 'enter'],
+    ['vortex',      'dolly',       'swirl',   'twist',    'pull',    'bend'],
+    ['lensing',     'vortex',      'ray',     'north',    'south',   'arch'],
+    ['kepler',      'lensing',     'inner',   'outer',    'omega',   'orbit'],
+    ['doppler',     'kepler',      'beam',    'boost',    'fade',    'shift'],
+    ['gargantua',   'doppler',     'disk',    'halo',     'corona',  'render'],
+    ['photon',      'gargantua',   'grazing', 'rim',      'glow',    'trace'],
+    ['singularity', 'photon',      'core',    'flare',    'arc',     'collapse'],
+    ['silence',     'singularity', 'wash',    'mist',     'paper',   'loop'],
   ];
 
   const codeLines = [];
@@ -330,17 +366,17 @@
     codeLines.push([lineNum++, `});`]);
     codeLines.push([lineNum++, ``]);
   }
-  const TOTAL_LINES = codeLines.length; // 180 lines (101..280)
+  const TOTAL_LINES = codeLines.length; // 180 qator (101..280)
 
-  const codeTrack = document.getElementById('codeTrack');
-  const codePanel = document.getElementById('codePanel');
-  const codeWipe = document.getElementById('codeWipe');
-  const seamFade = document.getElementById('seamFade');
   const stage = document.getElementById('stage');
   const artWrap = document.getElementById('artWrap');
+  const codePanel = document.getElementById('codePanel');
+  const codeDarkLayer = document.getElementById('codeDarkLayer');
+  const codeTrackLight = document.getElementById('codeTrackLight');
+  const codeTrackDark = document.getElementById('codeTrackDark');
+  const seamFade = document.getElementById('seamFade');
 
-  // Build 2 copies of the 180 lines for seamless infinite wrap
-  {
+  function populateTrack(el) {
     const frag = document.createDocumentFragment();
     for (let rep = 0; rep < 2; rep++) {
       for (let i = 0; i < TOTAL_LINES; i++) {
@@ -358,88 +394,94 @@
         frag.appendChild(row);
       }
     }
-    codeTrack.appendChild(frag);
+    el.appendChild(frag);
   }
+  populateTrack(codeTrackLight);
+  populateTrack(codeTrackDark);
 
-  let codeLineHeight = 18.5;
+  let codeLineHeight = 18;
 
   function updateCodeMetrics() {
     const w = stage.clientWidth || 360;
     const h = codePanel.clientHeight || 160;
-    const fs = clamp(w * 0.0325, 8.5, 22);
-    const lh = h / 11.4; // ~11 visible lines just like video
+    const fs = clamp(w * 0.032, 8.5, 22);
+    const lh = h / 11.4;
     codeLineHeight = lh;
     codePanel.style.setProperty('--code-fs', `${fs.toFixed(2)}px`);
     codePanel.style.setProperty('--code-lh', `${lh.toFixed(2)}px`);
   }
 
+  // Qorong'u koinot bosqichi chegaralari (WebGL shader bilan sinxron)
+  const DARK_WIPE_START = 26.2;
+  const DARK_WIPE_END   = 27.9;
+  const END_FADE_START  = 38.2;
+  const END_FADE_END    = 39.8;
+
   function updateCodeTicker(t) {
-    // At t=0 video shows line ~105 at top; at t=21.0 line ~275..105 wraps around
-    // Start offset = 4 lines (so line 105 enters near top fade) + 180 lines per 22s loop
     const scrollLines = (4.0 + (t / DURATION) * TOTAL_LINES) % TOTAL_LINES;
     const yPx = -scrollLines * codeLineHeight;
-    codeTrack.style.transform = `translate3d(0, ${yPx.toFixed(2)}px, 0)`;
+    const tr = `translate3d(0, ${yPx.toFixed(2)}px, 0)`;
+    codeTrackLight.style.transform = tr;
+    codeTrackDark.style.transform = tr;
 
-    // Smooth light -> dark wipe around t=11.75..12.45 (bottom-to-top wipe matching frame 00:12.0!)
-    // And dark -> light dissolve at t=21.15..21.95 (matching frame 00:21.5!)
-    let darkMix = 0;
-    if (t >= 11.75 && t <= 12.45) {
-      const p = smoothstep(11.75, 12.45, t);
-      const stopDark = lerp(-15, 115, p);
-      const stopMid = stopDark + 28;
+    if (t < DARK_WIPE_START) {
+      codeDarkLayer.style.opacity = '0';
+      codeDarkLayer.style.webkitClipPath = 'inset(100% 0 0 0)';
+      codeDarkLayer.style.clipPath = 'inset(100% 0 0 0)';
       codePanel.style.background = '#ffffff';
-      codeWipe.style.background = `linear-gradient(to top, #080808 ${stopDark.toFixed(1)}%, #080808 ${Math.max(0, stopDark).toFixed(1)}%, rgba(8,8,8,0) ${stopMid.toFixed(1)}%)`;
-      darkMix = p;
-    } else if (t > 12.45 && t < 21.15) {
-      codePanel.style.background = '#080808';
-      codeWipe.style.background = 'none';
-      darkMix = 1;
-    } else if (t >= 21.15) {
-      const p = smoothstep(21.15, 21.95, t); // 0=dark, 1=white
-      const inv = 1 - p;
-      const g = Math.round(lerp(8, 255, p));
-      codePanel.style.background = `rgb(${g},${g},${g})`;
-      codeWipe.style.background = 'none';
-      darkMix = inv;
-    } else {
-      codePanel.style.background = '#ffffff';
-      codeWipe.style.background = 'none';
-      darkMix = 0;
-    }
-
-    const txG = Math.round(lerp(24, 232, darkMix));
-    const lnG = Math.round(lerp(160, 108, darkMix));
-    codePanel.style.setProperty('--tx-color', `rgb(${txG},${txG},${txG})`);
-    codePanel.style.setProperty('--ln-color', `rgb(${lnG},${lnG},${lnG})`);
-
-    // Seam feather between art region and code region
-    if (t < 10.6) {
       seamFade.style.background = 'linear-gradient(to bottom, rgba(255,255,255,0) 0%, #ffffff 100%)';
-    } else if (t < 12.45) {
-      const p = smoothstep(10.6, 12.45, t);
-      const c = Math.round(lerp(255, 16, p));
-      seamFade.style.background = `linear-gradient(to bottom, rgba(${c},${c},${c},0) 0%, rgba(${c},${c},${c},${lerp(0.85, 0.92, p).toFixed(2)}) 100%)`;
-    } else if (t < 21.15) {
-      seamFade.style.background = 'linear-gradient(to bottom, rgba(8,8,8,0) 0%, rgba(8,8,8,0.88) 100%)';
+    } else if (t <= DARK_WIPE_END) {
+      // Pastdan yuqoriga toza, aniq clip-path o'tish (loyqa kulrang matn yo'q!)
+      const p = smootherstep(DARK_WIPE_START, DARK_WIPE_END, t);
+      const topPct = (1 - p) * 100;
+      const clip = `inset(${topPct.toFixed(2)}% 0 0 0)`;
+      codeDarkLayer.style.opacity = '1';
+      codeDarkLayer.style.webkitClipPath = clip;
+      codeDarkLayer.style.clipPath = clip;
+      codePanel.style.background = '#ffffff';
+      const c = Math.round(lerp(255, 8, p));
+      seamFade.style.background = `linear-gradient(to bottom, rgba(${c},${c},${c},0) 0%, rgba(${c},${c},${c},0.94) 100%)`;
+    } else if (t < END_FADE_START) {
+      codeDarkLayer.style.opacity = '1';
+      codeDarkLayer.style.webkitClipPath = 'inset(0% 0 0 0)';
+      codeDarkLayer.style.clipPath = 'inset(0% 0 0 0)';
+      codePanel.style.background = '#070709';
+      seamFade.style.background = 'linear-gradient(to bottom, rgba(7,7,9,0) 0%, rgba(7,7,9,0.92) 100%)';
     } else {
-      const p = smoothstep(21.15, 21.95, t);
-      const c = Math.round(lerp(8, 255, p));
-      seamFade.style.background = `linear-gradient(to bottom, rgba(${c},${c},${c},0) 0%, rgba(${c},${c},${c},0.92) 100%)`;
+      const p = smootherstep(END_FADE_START, END_FADE_END, t);
+      codeDarkLayer.style.opacity = (1 - p).toFixed(3);
+      codeDarkLayer.style.webkitClipPath = 'inset(0% 0 0 0)';
+      codeDarkLayer.style.clipPath = 'inset(0% 0 0 0)';
+      codePanel.style.background = '#ffffff';
+      const c = Math.round(lerp(7, 255, p));
+      seamFade.style.background = `linear-gradient(to bottom, rgba(${c},${c},${c},0) 0%, rgba(${c},${c},${c},0.96) 100%)`;
     }
   }
 
   // =========================================================================
-  // 3. WEBGL SHADER — NEBULA MORPH & MONOCHROME GARGANTUA BLACK HOLE
+  // 3. WEBGL SHADER — HAYOTIY MONOXROM GARGANTUA BLACK HOLE (26.0..40.0s)
+  //    Gravitatsion linzalash, yuqori/pastki yoylar, Kepler aylanishi,
+  //    Doppler effekti, photon sphere halqasi va fon yulduzlar egilishi
   // =========================================================================
   const glCanvas = document.getElementById('glCanvas');
   const inkCanvas = document.getElementById('inkCanvas');
   const ctx = inkCanvas.getContext('2d');
 
-  const gl = glCanvas.getContext('webgl', {
+  let gl = glCanvas.getContext('webgl', {
     antialias: true,
     alpha: false,
     preserveDrawingBuffer: false
   }) || glCanvas.getContext('experimental-webgl');
+
+  let glLost = false;
+  glCanvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    glLost = true;
+  }, false);
+  glCanvas.addEventListener('webglcontextrestored', () => {
+    glLost = false;
+    initWebGL();
+  }, false);
 
   const VERT_SRC = `
     attribute vec2 aPos;
@@ -457,6 +499,13 @@
 
     uniform vec2 uRes;
     uniform float uTime;
+
+    float sstep(float a, float b, float x) {
+      float d = b - a;
+      if (abs(d) < 0.00001) return x >= b ? 1.0 : 0.0;
+      float k = clamp((x - a) / d, 0.0, 1.0);
+      return k * k * (3.0 - 2.0 * k);
+    }
 
     float hash21(vec2 p) {
       p = fract(p * vec2(123.34, 456.21));
@@ -483,11 +532,11 @@
 
     float fbm(vec2 p) {
       float v = 0.0;
-      float amp = 0.52;
+      float amp = 0.5;
       mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
-      for (int i = 0; i < 6; i++) {
+      for (int i = 0; i < 5; i++) {
         v += amp * noise(p);
-        p = m * p * 2.03 + vec2(13.1, 7.7);
+        p = m * p * 2.03 + vec2(11.3, 7.1);
         amp *= 0.5;
       }
       return v;
@@ -500,7 +549,7 @@
       for (int i = 0; i < 5; i++) {
         float n = 1.0 - abs(noise(p) * 2.0 - 1.0);
         v += amp * n * n;
-        p = m * p * 2.11 + vec2(5.2, 9.4);
+        p = m * p * 2.08 + vec2(4.7, 9.2);
         amp *= 0.5;
       }
       return v;
@@ -510,220 +559,168 @@
       vec2 gv = fract(uv * scale) - 0.5;
       vec2 id = floor(uv * scale);
       float h = hash21(id);
-      float h2 = hash21(id + 31.7);
-      vec2 offset = (vec2(h, h2) - 0.5) * 0.72;
-      float d = length(gv - offset);
-      float size = mix(0.025, 0.075, h2);
-      float twinkle = 0.72 + 0.28 * sin(uTime * (1.8 + h * 3.0) + h * 40.0);
-      float s = smoothstep(size, 0.0, d) * step(thresh, h) * twinkle;
-      return s * (0.45 + 0.85 * (h * h));
+      float h2 = hash21(id + 37.9);
+      vec2 offs = (vec2(h, h2) - 0.5) * 0.72;
+      float d = length(gv - offs);
+      float sz = mix(0.022, 0.068, h2);
+      float tw = 0.78 + 0.22 * sin(uTime * (1.1 + h * 1.8) + h * 42.0);
+      return (1.0 - sstep(0.0, sz, d)) * step(thresh, h) * tw * (0.45 + 0.8 * h * h);
     }
 
-    float sstep(float a, float b, float x) {
-      float k = clamp((x - a) / (b - a), 0.0, 1.0);
-      return k * k * (3.0 - 2.0 * k);
+    // Keplerian spiral plasma texture shared by foreground disk AND lensed arches
+    float diskPlasma(float rad, float ang, float timeVal, float R) {
+      float rn = max(rad / max(R, 0.02), 1.001);
+      // Inner orbits rotate faster than outer orbits (Kepler differential shear)
+      float omega = 0.34 / pow(max(rn, 0.25), 0.78);
+      float shear = ang + 2.75 / sqrt(max(rn - 0.25, 0.15)) - timeVal * omega;
+      vec2 p1 = vec2(log(max(rn, 0.1)) * 5.6, shear * 1.05);
+      vec2 p2 = vec2(log(max(rn, 0.1)) * 9.8 + 3.1, shear * 2.15 - timeVal * 0.08);
+      float bands = fbmRidge(vec2(rn * 3.8, shear * 0.35 + fbm(p1) * 0.55));
+      float wisps = fbm(p2 * vec2(1.0, 0.9) + vec2(0.0, bands * 0.9));
+      float fineRing = 0.5 + 0.5 * sin(rn * 22.0 + wisps * 3.8);
+      return clamp(bands * 0.62 + wisps * 0.38 + 0.16 * fineRing, 0.0, 1.0);
     }
 
     void main() {
       float t = uTime;
 
-      // Pure white stage from t=0 to t=9.2s (Canvas 2D renders ink particles & eye)
-      if (t < 9.2) {
+      // 0..25.6s: Toza oq qog'oz (Canvas 2D chiziq, ko'z-qora tuynuk, rasm va zoom chizadi)
+      if (t < 25.6) {
         gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
         return;
       }
 
-      // Aspect-normalized coords: x in [-0.5, +0.5], y roughly [-0.67, +0.67]
-      vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+      vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / max(min(uRes.x, uRes.y), 1.0);
 
-      // ---------------------------------------------------------------------
-      // A. Background ink mist clouds rising around the eye (t = 9.2..12.6s)
-      // ---------------------------------------------------------------------
-      float mistIn = sstep(9.2, 11.4, t);
-      float darkPhase = sstep(11.65, 13.0, t);
+      // Qora koinotga silliq kirish va oxirida oq qog'ozga yumshoq qaytish
+      float darkIn  = sstep(25.9, 27.9, t);
+      float bhBuild = sstep(26.7, 30.2, t); // disk & linzalash asta-sekin aniq bo'ladi
+      float singMix = sstep(37.1, 38.6, t); // singularity yulduziga yig'ilish
+      float endWash = sstep(38.1, 39.7, t); // oq qog'ozga erib o'tish
 
-      vec2 cloudP = uv * 2.2 + vec2(-t * 0.05, t * 0.04);
-      float warp = fbm(cloudP * 0.9 + 1.7);
-      float mistyCloud = fbm(cloudP * 1.4 + warp * 1.3);
-      float eyeDist = length(uv);
-      float mistMask = sstep(0.14, 0.55, eyeDist);
-      float lightMist = 1.0 - mistIn * (0.24 * mistMask * mistyCloud + 0.12 * warp);
+      // Kamera asta-sekin uzoqlashib, butun Gargantua manzarasini ochadi
+      float zoomOut = mix(0.84, 1.38, sstep(28.0, 36.8, t));
+      zoomOut += 1.25 * pow(max(singMix, 0.0001), 1.45);
 
-      // ---------------------------------------------------------------------
-      // B. Gargantua black hole scene (t = 10.6..21.5s)
-      // ---------------------------------------------------------------------
-      // Continuous orbital angle matching video frames:
-      // 12.2s -> / (-0.65 rad)
-      // 13.0s -> steep / (-0.18 rad)
-      // 14.0s -> nearly vertical slightly \ (+0.08 rad)
-      // 16.0s -> \ (+0.30 rad)
-      // 18.0s -> \ (+0.48 rad)
-      // 20.0s -> \ (+0.68 rad)
-      // 20.5s -> \ (+0.76 rad)
-      float bhFade = sstep(10.85, 12.15, t);
-      float pRot = 0.0;
-      if (t < 13.2) {
-        pRot = mix(-0.72, -0.06, sstep(11.2, 13.2, t));
-      } else if (t < 20.6) {
-        pRot = mix(-0.06, 0.74, (t - 13.2) / (20.6 - 13.2));
-      } else {
-        pRot = 0.74 + (t - 20.6) * 0.16;
-      }
+      // Gravitatsion disk qiyaligi sekin va viqor bilan o'zgaradi
+      float tilt = mix(-0.34, -0.14, sstep(26.8, 37.2, t));
+      vec2 p = rot2(-tilt) * (uv * zoomOut);
 
-      // Smooth camera zoom out right around 19.6..21.0s
-      float zoomOut = 1.0 + 1.85 * pow(max(sstep(19.4, 20.75, t), 0.0001), 1.65);
-      float singMix = sstep(20.55, 21.05, t); // collapse into white singularity core
+      float r = length(p);
+      float ang = atan(p.y, p.x + 1e-6);
 
-      // Slight horizontal framing offset matching frame 00:14 (black hole slightly right of disk)
-      vec2 bhCenter = vec2(mix(0.0, 0.065, sstep(12.2, 14.0, t) * (1.0 - sstep(19.2, 20.5, t))),
-                           mix(0.0, 0.03, sstep(13.0, 16.0, t) * (1.0 - sstep(19.2, 20.5, t))));
+      // Event horizon radiusi: ko'z qorachig'idan uzluksiz chiqadi
+      float R = mix(0.142, 0.128, sstep(28.5, 36.8, t));
+      R *= (1.0 - 0.94 * singMix);
 
-      vec2 p = (uv - bhCenter) * zoomOut;
-      vec2 lp = rot2(-pRot) * p; // lp.x: perpendicular to disk edge; lp.y: along disk
+      // 1. Gravitatsion linzalangan fon yulduzlar va sokin chang tumanligi
+      float lensForce = (R * R * 1.15) / (r * r + R * R * 0.65);
+      vec2 lensUV = uv * zoomOut * (1.0 - lensForce * 0.36);
+      vec2 nebP = lensUV * 2.2 + vec2(t * 0.008, -t * 0.006);
+      float nWarp = fbm(nebP + 2.4);
+      float neb = fbmRidge(nebP * 1.45 + nWarp * 1.25);
+      float spaceCol = mix(0.015, 0.13, neb * exp(-r * 1.15) * (1.0 - singMix * 0.4));
 
-      // Black hole event horizon radius
-      float rHorizon = mix(0.132, 0.148, sstep(11.5, 15.0, t));
-      rHorizon = mix(rHorizon, 0.115, sstep(18.5, 20.4, t));
-      rHorizon *= (1.0 - 0.96 * singMix);
-
-      // Slight shift of shadow behind the disk plane
-      float bhShiftX = mix(0.0, 0.032, sstep(12.5, 14.5, t) * (1.0 - singMix));
-      vec2 hp = lp - vec2(bhShiftX, 0.0);
-      float r = length(hp);
-      float ang = atan(hp.y, hp.x);
-
-      // Gravitational lensing distortion of background coords
-      float lensPull = (rHorizon * rHorizon * 1.45) / (r * r + 0.012);
-      vec2 lensedP = hp * (1.0 + lensPull * 0.42);
-      vec2 lensedUV = rot2(pRot) * lensedP;
-
-      // Deep nebula background on space side
-      vec2 nebP = lensedUV * 2.55 + vec2(0.0, -t * 0.032);
-      float nWarp = fbm(nebP * 1.15 + vec2(t * 0.02, -t * 0.018));
-      float neb1 = fbmRidge(nebP * 1.65 + nWarp * 1.75);
-      float neb2 = fbm(nebP * 2.8 - nWarp * 1.2 + vec2(4.2, -1.7));
-      // Nebulae brighter near mid-right behind the black hole, fading to crisp starfield far out
-      float nebFade = exp(-max(lp.x - 0.15, 0.0) * 1.6) * (0.45 + 0.55 * exp(-lp.y * lp.y * 1.3));
-      float nebula = clamp(neb1 * neb2 * 1.45 * (0.28 + 0.95 * nebFade), 0.0, 1.0);
-      float spaceTone = mix(0.025, 0.56, nebula * (1.0 - 0.45 * sstep(19.6, 21.0, t)));
-
-      // Crisp multi-scale starfield behind nebula
+      vec2 stUV = lensUV + vec2(0.0022 * t, 0.001 * t);
       float stars = 0.0;
-      vec2 stUV = lensedUV + vec2(0.01 * t, 0.005 * t);
-      stars += starLayer(stUV, 26.0, 0.968) * 0.95;
-      stars += starLayer(stUV + vec2(0.31, 0.77), 44.0, 0.975) * 0.78;
-      stars += starLayer(stUV + vec2(0.83, 0.19), 72.0, 0.983) * 0.55;
-      spaceTone = max(spaceTone, stars * (0.45 + 0.55 * sstep(13.5, 20.4, t)));
+      stars += starLayer(stUV, 26.0, 0.966) * 0.95;
+      stars += starLayer(stUV + vec2(0.37, 0.61), 46.0, 0.974) * 0.72;
+      stars += starLayer(stUV + vec2(0.81, 0.17), 78.0, 0.982) * 0.48;
+      // Einstein halqasiga yaqin yulduzlar biroz xira va cho'ziluvchan
+      spaceCol = max(spaceCol, stars * sstep(R * 0.95, R * 1.65, r));
 
-      // Swirling fibrous vortex halo wrapping directly around the event horizon
-      // Seamless visual continuation of the eye's radial iris fibers!
-      float swirlSpeed = t * 0.36;
-      float swirlAngle = ang - 3.6 / (r + 0.18) + swirlSpeed * 0.45;
-      vec2 vCoord = vec2(log(max(r, 0.015)) * 6.5 - t * 0.25, swirlAngle * 4.5);
-      float vortexTex = fbmRidge(vCoord * vec2(1.0, 1.55) + vec2(0.0, nWarp * 1.3));
-      float irisStreak = fbm(vec2(sin(swirlAngle) * 11.0, cos(swirlAngle) * 11.0) + r * 8.0 - t * 0.2);
-      float vortexMix = mix(irisStreak, vortexTex, sstep(11.4, 13.8, t));
+      float bt = t - 26.0;
 
-      float haloWidth = mix(0.24, 0.20, sstep(13.5, 19.5, t));
-      float haloEnv = exp(-pow(max(r - rHorizon - 0.008, 0.0001) / haloWidth, 1.15));
-      float haloRing = sstep(rHorizon - 0.01, rHorizon + 0.025, r) * haloEnv;
+      // 2. Relativistic Doppler asymmetry: chap tomon (yaqinlashayotgan gaz) yorug'roq
+      float dopplerRaw = clamp(-p.x / max(r, R * 0.55), -1.0, 1.0);
+      float doppler = mix(0.58, 1.32, dopplerRaw * 0.5 + 0.5);
 
-      // Subtle bright top/bottom gravitational lensing arcs (classic Gargantua double wing)
-      float wingBoost = 0.35 + 0.85 * pow(max(abs(sin(ang)), 0.0001), 1.6);
-      float lensedArc = exp(-abs(r - rHorizon * 1.07) * 28.0) * (0.35 + 0.85 * wingBoost);
-      float photonRing = exp(-abs(r - rHorizon - 0.003) * 155.0) * (1.0 - 0.7 * singMix);
+      // 3. Yuqori va pastki gravitatsion linzalash yoylari (Gargantua orqa diski)
+      float archIn = R * 0.99;
+      float archOut = R * 2.15;
+      float archNorm = clamp((r - archIn) / max(archOut - archIn, 0.01), 0.0, 1.0);
+      // Yuqori yoy balandroq, pastki yoy ingichkaroq (haqiqiy kichik qiyalik burchagi)
+      float topMask = sstep(-0.08 * R, 0.26 * R, p.y);
+      float botMask = 1.0 - sstep(-0.24 * R, 0.04 * R, p.y);
 
-      float vortexGlow = haloRing * (0.18 + 1.05 * vortexMix) * (0.65 + 0.45 * wingBoost);
-      vortexGlow += lensedArc * (0.48 + 0.55 * vortexTex);
-      vortexGlow += photonRing * 1.35;
+      float topRad = mix(R * 1.12, R * 3.65, pow(max(archNorm, 0.0001), 1.35));
+      float topEnv = exp(-pow(max((r - R * 1.06) / max(R * 0.44, 0.008), 0.0001), 1.12)) * sstep(R * 0.96, R * 1.05, r);
+      float topTex = diskPlasma(topRad, ang + 0.35, bt, R);
+      float topArch = topMask * topEnv * (0.30 + 0.92 * topTex) * (0.78 + 0.45 * dopplerRaw * 0.5);
 
-      // Soft outer corona glow
-      float corona = exp(-max(r - rHorizon, 0.0) * 8.5) * 0.32;
+      float botEnv = exp(-pow(max((r - R * 1.05) / max(R * 0.26, 0.008), 0.0001), 1.25)) * sstep(R * 0.96, R * 1.03, r);
+      float botTex = diskPlasma(mix(R * 1.15, R * 3.2, archNorm), -ang + 1.2, bt, R);
+      float botArch = botMask * botEnv * (0.20 + 0.72 * botTex) * 0.72;
 
-      float col = spaceTone + vortexGlow * 0.82 + corona;
+      // 4. Asosiy qiya equatorial accretion disk (front + yon qanotlar)
+      float tiltSquash = mix(0.21, 0.165, sstep(28.0, 36.8, t));
+      vec2 dP = vec2(p.x, p.y / max(tiltSquash, 0.05));
+      float rDisk = length(dP);
+      float aDisk = atan(dP.y, dP.x + 1e-6);
 
-      // ---------------------------------------------------------------------
-      // C. Massive foreground tilted accretion disk plane (left side)
-      // ---------------------------------------------------------------------
-      // Slightly curved cosmic horizon edge (bows gently outward near center)
-      float edgeCurve = -0.105 - 0.145 * lp.y * lp.y / (1.0 + 0.45 * abs(lp.y));
-      // Smoothly sweeps to thinner crisp arc during the 20.5..21.0s zoom-out
-      float diskThickMask = 1.0 - singMix;
-      float edgeDist = lp.x - edgeCurve;
+      float diskIn = sstep(R * 0.98, R * 1.18, rDisk);
+      float diskOut = 1.0 - sstep(R * 2.25, R * 4.55, rDisk);
+      float diskFall = exp(-max(rDisk - R * 1.12, 0.0) * (1.85 / max(R * 4.0, 0.1)));
+      float dTex = diskPlasma(rDisk, aDisk, bt, R);
+      float innerHot = exp(-pow(max((rDisk - R * 1.20) / max(R * 0.92, 0.02), 0.0001), 1.05));
+      float diskBright = diskIn * diskOut * (0.14 + 0.96 * dTex) * (0.38 + 1.02 * innerHot) * diskFall;
+      diskBright *= doppler;
 
-      // High-contrast fibrous rocky/plasma strata elongated along lp.y
-      float flowY = lp.y * 5.2 - t * 0.42;
-      vec2 diskCoord = vec2(edgeDist * 28.0, flowY);
-      float dWarp = fbm(vec2(edgeDist * 11.0, lp.y * 2.2 - t * 0.15));
-      float strataFine = fbmRidge(diskCoord * vec2(1.9, 0.75) + vec2(dWarp * 2.1, dWarp * 0.9));
-      float strataBroad = fbm(vec2(edgeDist * 9.5 + dWarp * 1.1, lp.y * 1.7 - t * 0.12));
-      float diskGrain = noise(vec2(edgeDist * 95.0, lp.y * 14.0 - t * 0.6));
+      // Old tomoni (p.y < 0) qora soya oldidan ravshan kesib o'tadi; yon qanotlar ikki tomonga yoyiladi
+      float frontSlice = 1.0 - sstep(-0.04 * R, 0.06 * R, p.y);
+      float sideWing = sstep(R * 0.92, R * 1.18, abs(p.x));
+      float diskVisMask = max(frontSlice, sideWing) * bhBuild * (1.0 - singMix);
 
-      float diskLum = 0.06 + 0.68 * strataFine * (0.55 + 0.65 * strataBroad) + 0.18 * diskGrain;
-      // Intense glowing inner lip facing the black hole
-      float innerLip = exp(-max(-edgeDist, 0.0) * 14.0) * (0.55 + 0.6 * strataFine);
-      diskLum += innerLip * 0.92;
-      // Gently darken far outer edge of disk on left side
-      diskLum *= sstep(-1.15, -0.12, edgeDist) * 0.92 + 0.12;
-      // Slightly thinner/sharper horizontal wing near black hole at 20.5s
-      float wingPinch = mix(1.0, exp(-abs(edgeDist) * 4.5), sstep(19.2, 20.7, t));
-      diskLum = mix(col, clamp(diskLum * wingPinch + 0.18 * exp(-abs(edgeDist) * 18.0), 0.0, 1.0), 1.0);
+      // Birinchi bosqichda (26.0..28.5s) ko'z qorachig'i atrofida buraluvchi halqa
+      float swirlAng = ang - 3.2 / (r + 0.16) + bt * 0.28;
+      float irisSwirl = fbmRidge(vec2(log(max(r, 0.02)) * 6.0, swirlAng * 1.8));
+      float earlyRing = exp(-pow(max((r - R * 1.06) / max(R * 0.52, 0.008), 0.0001), 1.15))
+                      * sstep(R * 0.92, R * 1.04, r)
+                      * (0.28 + 0.85 * irisSwirl)
+                      * (1.0 - bhBuild * 0.85);
 
-      // Sharp glowing boundary line right along the horizon edge
-      float horizonLine = exp(-abs(edgeDist) * mix(48.0, 130.0, singMix)) * (0.55 + 0.6 * dWarp);
+      // 5. Kompozit: fon -> orqa yoylari -> qora soya -> photon ring -> old disk
+      float col = spaceCol + (topArch + botArch) * 0.88 * bhBuild + earlyRing * 0.9;
 
-      // Mask disk plane in front of space/black hole (left side lp.x < edgeCurve)
-      float diskMask = sstep(0.018, -0.015, edgeDist) * diskThickMask;
-      // Subtle atmospheric softening when transitioning from misty eye at 11.5..12.8s
-      diskMask *= sstep(11.3, 12.6, t);
-
-      // Dark event horizon shadow sphere (sits right behind inner disk lip)
-      float shadowMask = sstep(rHorizon + 0.008, rHorizon - 0.006, r) * (1.0 - singMix);
+      // Event horizon qora soyasi
+      float shadowMask = (1.0 - sstep(R - 0.006, R + 0.006, r)) * (1.0 - singMix);
       col = mix(col, 0.012, shadowMask);
 
-      // Composite massive disk sweeping cleanly across the front-left of the black hole
-      col = mix(col, diskLum, diskMask * mix(0.88, 0.98, sstep(12.2, 13.8, t)));
-      col += horizonLine * mix(0.45, 0.85, sstep(12.0, 19.5, t)) * (1.0 - singMix * 0.55);
+      // Razor-sharp photon ring (yorug'lik shari chegarasi)
+      float photonRing = exp(-abs(r - R * 1.012) * 195.0) * (0.65 + 0.55 * doppler) * (1.0 - 0.65 * singMix);
+      float innerGrazing = exp(-abs(r - R * 1.045) * 46.0) * 0.36 * (0.65 + 0.35 * bhBuild) * (1.0 - singMix);
+      col += (photonRing * 1.25 + innerGrazing) * sstep(25.8, 27.6, t);
 
-      // Extra razor-bright grazing crescent around the black hole shadow right at disk lip
-      float innerRim = exp(-abs(r - rHorizon) * 85.0) * sstep(-0.18, 0.12, lp.x) * (1.0 - singMix);
-      col += innerRim * 0.95;
+      // Old diskni soya ustidan yumshoq aralashma bilan o'tkazish
+      float frontAlpha = clamp(diskBright * 1.35, 0.0, 1.0) * diskVisMask;
+      col = mix(col, max(col * 0.28, diskBright * 1.06), frontAlpha * 0.94);
 
-      // ---------------------------------------------------------------------
-      // D. Final singularity star & curved orbital ring (t = 20.5..21.4s)
-      // ---------------------------------------------------------------------
+      // Sokin tashqi koinot nuri (corona)
+      float corona = exp(-max(r - R, 0.0) * 6.5) * 0.16 * (1.0 - singMix * 0.5);
+      col += corona;
+
+      // 6. Yakuniy singularity yulduzi va nafis qiya orbital chiziq (37.1..39.7s)
       if (singMix > 0.001) {
-        // Sleek diagonal orbital arc slicing through bright white center star
-        vec2 ap = rot2(-0.82) * uv;
-        float arcY = ap.y - 0.22 * ap.x * ap.x + 0.01;
-        float arcLine = exp(-abs(arcY) * 145.0) * (0.45 + 0.35 * exp(-abs(ap.x) * 1.4));
-        float starD = length(uv);
-        float coreFlare = exp(-starD * 22.0) * 1.45 + exp(-starD * 6.5) * 0.42;
-        float deepSky = 0.05 + stars * 0.92 + fbm(uv * 3.5 + t * 0.05) * 0.09;
-        float singScene = deepSky + arcLine * 0.65 + coreFlare;
-        col = mix(col, singScene, singMix);
+        vec2 ap = rot2(-0.62) * uv;
+        float arcY = ap.y - 0.19 * ap.x * ap.x;
+        float arcLine = exp(-abs(arcY) * 165.0) * exp(-abs(ap.x) * 1.35);
+        float sD = length(uv);
+        float flare = exp(-sD * 28.0) * 1.45 + exp(-sD * 7.5) * 0.38;
+        float sScene = 0.03 + stars * 0.95 + arcLine * 0.72 + flare;
+        col = mix(col, sScene, singMix);
       }
 
-      // ---------------------------------------------------------------------
-      // E. Smooth grayscale tone transitions (white -> mist -> dark cosmos -> white)
-      // ---------------------------------------------------------------------
-      // Before t=12.6s, blend from high-key ink-on-paper greyscale into stark black space
-      float earlyInkBlackHole = 1.0 - sstep(0.0, 0.85, col);
-      // Invert brightness during early misty eye-to-hole morph (10.8..12.5s)
-      float earlyVortex = mix(lightMist, 0.20 + 0.78 * earlyInkBlackHole, 0.72 * mistMask);
-      // Soft swirl ring emerging right over the eye iris around 11.4..12.4s
-      float earlyTone = mix(lightMist, earlyVortex, bhFade);
-      float finalGray = mix(earlyTone, pow(clamp(col, 0.0, 1.0), 1.75) * 0.94, darkPhase);
+      // Film kontrast egri chizig'i (NaN-xavfsiz pow)
+      float spaceGray = pow(max(clamp(col, 0.0, 1.0), 0.00001), 1.38) * 0.96;
 
-      // Luminous misty white fade-out back to t=0 white paper (21.15..22.0s)
-      float endWash = sstep(21.10, 21.85, t);
-      float whiteStars = stars * 0.5 * (1.0 - sstep(21.45, 21.95, t));
-      float mistFadeCol = clamp(mix(finalGray, 0.86 + 0.14 * sstep(21.45, 22.0, t), endWash) + whiteStars, 0.0, 1.0);
-      mistFadeCol = mix(mistFadeCol, 1.0, sstep(21.75, 22.0, t));
+      // Oq qog'ozdan to'q qora koinotga o'tish (teskari xato yo'q!)
+      float baseOut = mix(1.0, spaceGray, darkIn);
 
-      // Subtle monochrome film grain
-      float grain = (hash21(gl_FragCoord.xy + fract(t * 37.3) * 100.0) - 0.5) * 0.022;
-      float gOut = clamp(mistFadeCol + grain * (1.0 - sstep(21.75, 22.0, t)), 0.0, 1.0);
+      // Oxirida oq tuman bo'lib qog'ozga qaytish
+      float whiteWash = mix(baseOut, 1.0, endWash);
+      float grain = (hash21(gl_FragCoord.xy + fract(t * 23.7) * 97.0) - 0.5) * 0.016;
+      float grainMask = darkIn * (1.0 - endWash);
+      float gOut = clamp(whiteWash + grain * grainMask, 0.0, 1.0);
 
       gl_FragColor = vec4(vec3(gOut), 1.0);
     }
@@ -745,569 +742,943 @@
     return sh;
   }
 
-  if (gl) {
+  function initWebGL() {
+    if (!gl) return;
     const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
     const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
-    if (vs && fs) {
-      program = gl.createProgram();
-      gl.attachShader(program, vs);
-      gl.attachShader(program, fs);
-      gl.linkProgram(program);
-      if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        gl.useProgram(program);
-        const buf = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-        const loc = gl.getAttribLocation(program, 'aPos');
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-        uResLoc = gl.getUniformLocation(program, 'uRes');
-        uTimeLoc = gl.getUniformLocation(program, 'uTime');
-      } else {
-        console.warn('Program link error:', gl.getProgramInfoLog(program));
-        program = null;
-      }
+    if (!vs || !fs) return;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      program = prog;
+      gl.useProgram(program);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(program, 'aPos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      uResLoc = gl.getUniformLocation(program, 'uRes');
+      uTimeLoc = gl.getUniformLocation(program, 'uTime');
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    } else {
+      console.warn('Program link error:', gl.getProgramInfoLog(prog));
+      program = null;
     }
   }
+  initWebGL();
 
-  // Fallback Canvas 2D black hole (in case WebGL is unavailable)
+  // WebGL ishlamay qolsa — ishonchli Canvas 2D zaxira qora tuynuk
   function drawBlackHoleFallback(W, H, t) {
-    const dark = smoothstep(11.6, 12.6, t) * (1 - smoothstep(21.15, 21.95, t));
-    const bg = Math.round(lerp(255, 14, dark));
+    const darkIn = smoothstep(25.9, 27.9, t);
+    const endWash = smoothstep(38.1, 39.7, t);
+    const bgAmt = darkIn * (1 - endWash);
+    const bg = Math.round(lerp(255, 10, bgAmt));
     ctx.fillStyle = `rgb(${bg},${bg},${bg})`;
     ctx.fillRect(0, 0, W, H);
-    if (dark < 0.05) return;
+    if (bgAmt < 0.04) return;
+
+    const S = Math.min(W, H);
+    const sing = smoothstep(37.1, 38.6, t);
+    const R = S * 0.135 * (1 - sing * 0.9);
+    const tilt = lerp(-0.34, -0.14, smoothstep(26.8, 37.2, t));
 
     ctx.save();
-    ctx.translate(W * 0.52, H * 0.5);
-    const rot = lerp(-0.6, 0.72, clamp((t - 12) / 8.5, 0, 1));
-    ctx.rotate(rot);
-    const r = Math.min(W, H) * 0.16 * (1 - smoothstep(19.8, 21.0, t) * 0.85);
-    const g = ctx.createRadialGradient(0, 0, r * 0.85, 0, 0, r * 3.1);
-    g.addColorStop(0, 'rgba(255,255,255,0.95)');
-    g.addColorStop(0.25, 'rgba(180,180,180,0.45)');
-    g.addColorStop(1, 'rgba(14,14,14,0)');
+    ctx.translate(W * 0.5, H * 0.5);
+    ctx.rotate(tilt);
+    ctx.globalAlpha = bgAmt;
+
+    // Lensing halo
+    const g = ctx.createRadialGradient(0, 0, R * 0.9, 0, 0, R * 2.5);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.25, 'rgba(170,170,170,0.45)');
+    g.addColorStop(1, 'rgba(10,10,10,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 3.1, 0, Math.PI * 2);
+    ctx.arc(0, 0, R * 2.5, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#050505';
+    // Event horizon
+    ctx.fillStyle = '#040404';
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, R, 0, Math.PI * 2);
     ctx.fill();
 
-    const gradDisk = ctx.createLinearGradient(-W * 0.5, 0, 0, 0);
-    gradDisk.addColorStop(0, 'rgba(30,30,30,0.85)');
-    gradDisk.addColorStop(0.85, 'rgba(170,170,170,0.9)');
-    gradDisk.addColorStop(1, 'rgba(255,255,255,0.95)');
-    ctx.fillStyle = gradDisk;
-    ctx.fillRect(-W * 0.5, -H * 0.7, W * 0.36, H * 1.4);
+    // Foreground accretion disk strip
+    const dg = ctx.createLinearGradient(-R * 3.4, 0, R * 3.4, 0);
+    dg.addColorStop(0, 'rgba(255,255,255,0)');
+    dg.addColorStop(0.28, 'rgba(235,235,235,0.92)');
+    dg.addColorStop(0.5, 'rgba(200,200,200,0.75)');
+    dg.addColorStop(0.75, 'rgba(130,130,130,0.48)');
+    dg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = dg;
+    ctx.lineWidth = Math.max(2, R * 0.2);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, R * 3.2, R * 0.42, 0, 0, Math.PI);
+    ctx.stroke();
+
     ctx.restore();
   }
 
   // =========================================================================
-  // 4. PRECOMPUTED PROCEDURAL GEOMETRY FOR DUST, INK "D" ARCS, & EYE
+  // 4. PRECOMPUTED PROCEDURAL MA'LUMOTLAR (chang, chiziq, yoylar, iris)
   // =========================================================================
-  const rand = mulberry32(20260409);
+  const rand = mulberry32(20261228);
 
-  // 3,200 dust / stipple particles (t=0..1.5s & edge dust throughout)
-  const DUST_COUNT = 3200;
+  // 2,800 ta chang / siyoh zarralari (0..10s)
+  const DUST_COUNT = 2800;
   const dustParticles = new Array(DUST_COUNT);
   for (let i = 0; i < DUST_COUNT; i++) {
-    // Gaussian-like vertical concentration along spine
-    const u1 = rand(), u2 = rand();
-    const gauss = Math.sqrt(-2.0 * Math.log(Math.max(u1, 1e-4))) * Math.cos(2 * Math.PI * u2);
+    const u1 = Math.max(rand(), 1e-4);
+    const u2 = rand();
+    const gauss = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     const sx = (rand() - 0.5) * 1.05;
     const sy = (rand() - 0.5) * 1.05;
-    const ly = clamp(gauss * 0.24, -0.49, 0.49);
-    // Wider horizontal scatter near waist, tapering smoothly to fine needle at top/bottom
-    const spread = 0.014 + 0.048 * Math.exp(-ly * ly * 16.0);
-    const lx = gauss * spread * 0.42 + (rand() - 0.5) * spread * 0.9;
+    const ly = clamp(gauss * 0.23, -0.47, 0.47);
+    const taper = Math.exp(-ly * ly * 18.0);
+    const lx = gauss * (0.008 + 0.03 * taper) * 0.46 + (rand() - 0.5) * (0.008 + 0.025 * taper);
     dustParticles[i] = {
       sx, sy, lx, ly,
-      r: 0.001 + Math.pow(rand(), 2.2) * 0.0029,
-      a: 0.22 + rand() * 0.72,
-      delay: rand() * 0.32,
-      jitter: (rand() - 0.5) * 0.012
+      r: 0.001 + Math.pow(rand(), 2.2) * 0.0028,
+      a: 0.20 + rand() * 0.68,
+      delay: rand() * 0.36,
+      driftPhase: rand() * Math.PI * 2
     };
   }
 
-  // 210 organic charcoal wireframe / ink arcs for the "D" bow (t=1.2..7.8s)
-  const ARC_COUNT = 210;
-  const bowArcs = new Array(ARC_COUNT);
-  for (let i = 0; i < ARC_COUNT; i++) {
-    const isWire = i < 48; // first 48 arcs appear sharply at t=1.5..2.5s (frame 00:02!)
-    const side = (i % 7 === 0) ? -1 : 1; // mostly bow right like 'D', delicate left arcs too
-    const radX = side > 0
-      ? (isWire ? (0.11 + rand() * 0.27) : (0.12 + Math.pow(rand(), 0.72) * 0.22))
-      : (0.04 + rand() * 0.14);
-    const radY = side > 0
-      ? (0.14 + rand() * 0.24)
-      : (0.09 + rand() * 0.19);
-    const cy = (rand() - 0.5) * (isWire ? 0.16 : 0.075);
-    bowArcs[i] = {
-      isWire,
-      side,
-      radX,
-      radY,
-      cy,
-      thick: isWire ? (0.0009 + rand() * 0.0017) : (0.0015 + rand() * 0.0042),
-      alpha: isWire ? (0.18 + rand() * 0.42) : (0.14 + rand() * 0.46),
-      phase: rand() * Math.PI * 2,
-      skew: (rand() - 0.5) * 0.35,
-      delay: isWire ? rand() * 0.45 : rand() * 0.75,
-      tilt: (rand() - 0.5) * (isWire ? 0.32 : 0.10),
-      amp: 0.002 + rand() * 0.011
+  // 140 ta silliq orbital gravitatsiya chiziqlari (5.0..15.5s)
+  const ORBIT_COUNT = 140;
+  const orbits = new Array(ORBIT_COUNT);
+  for (let i = 0; i < ORBIT_COUNT; i++) {
+    const tBias = Math.pow(rand(), 1.35);
+    orbits[i] = {
+      rad: 1.06 + tBias * 1.95,        // R ga nisbatan ko'paytuvchi
+      aspect: 0.28 + rand() * 0.42,    // 3D ko'rinish qiyaligi
+      tilt: (rand() - 0.5) * 0.42,
+      startA: rand() * Math.PI * 2,
+      arcLen: 0.75 + rand() * 2.15,    // hech qachon 2π dan oshib chigal bo'lmaydi
+      speed: (0.45 + rand() * 0.9) * (rand() > 0.15 ? 1 : -1),
+      w: 0.0009 + rand() * 0.0021,
+      a: 0.12 + rand() * 0.38,
+      delay: rand() * 0.45
     };
   }
 
-  // 460 velvety radial ink iris fibers (t=7.2..12.4s)
-  const IRIS_FIBERS = 460;
+  // 420 ta iris / akkretsiya tolalari (black hole va ko'z uchun yagona tabiiy oqim)
+  const IRIS_FIBERS = 420;
   const irisFibers = new Array(IRIS_FIBERS);
   for (let i = 0; i < IRIS_FIBERS; i++) {
-    const a = (i / IRIS_FIBERS) * Math.PI * 2 + (rand() - 0.5) * 0.035;
-    const isLight = rand() > 0.80;
+    const baseA = (i / IRIS_FIBERS) * Math.PI * 2 + (rand() - 0.5) * 0.025;
+    const isLight = rand() > 0.78;
     irisFibers[i] = {
-      a,
-      r0: 0.46 + rand() * 0.10,   // normalized to iris radius (pupil edge ~0.48)
-      r1: 0.86 + rand() * 0.18,   // outer limbal edge (~0.98)
-      w: isLight ? (0.0014 + rand() * 0.002) : (0.0018 + rand() * 0.0052),
-      alpha: isLight ? (0.28 + rand() * 0.40) : (0.35 + rand() * 0.58),
-      bend: (rand() - 0.5) * 0.16,
+      a: baseA,
+      r0: 0.46 + rand() * 0.09,
+      r1: 0.90 + rand() * 0.15,
+      w: isLight ? (0.0012 + rand() * 0.0018) : (0.0016 + rand() * 0.0042),
+      aVal: isLight ? (0.28 + rand() * 0.42) : (0.34 + rand() * 0.56),
+      bend: (rand() - 0.5) * 0.22,
       light: isLight,
       wave: rand() * Math.PI * 2
     };
   }
 
-  // 340 fine dust/lash charcoal stipples framing the upper & lower eyelids
-  const EYE_DUST = 340;
+  // 260 ta nozik ko'z atrofi ko'mir chang nuqtalari
+  const EYE_DUST = 260;
   const eyeDust = new Array(EYE_DUST);
   for (let i = 0; i < EYE_DUST; i++) {
-    const u = rand() * 2 - 1; // -1 left corner .. +1 right corner
-    const top = rand() > 0.42;
+    const u = rand() * 2 - 1;
+    const top = rand() > 0.44;
     eyeDust[i] = {
-      u,
-      top,
-      off: (rand() - 0.15) * (top ? 0.055 : 0.048),
-      r: 0.0007 + rand() * 0.0024,
-      a: 0.16 + rand() * 0.58
+      u, top,
+      off: (rand() - 0.15) * (top ? 0.05 : 0.044),
+      r: 0.0007 + rand() * 0.0022,
+      a: 0.14 + rand() * 0.52
     };
   }
 
-  // Helper: almond eyelid top & bottom Y functions for normalized u in [-1, 1]
+  // Organik siyoh to'lishi (ink-bloom reveal) — butun rasmni 100% yopuvchi grid
+  const GRID_X = 11;
+  const GRID_Y = 14;
+  const revealBlotches = [];
+  for (let gy = 0; gy < GRID_Y; gy++) {
+    for (let gx = 0; gx < GRID_X; gx++) {
+      const nx = (gx + 0.5 + (rand() - 0.5) * 0.55) / GRID_X;
+      const ny = (gy + 0.5 + (rand() - 0.5) * 0.55) / GRID_Y;
+      revealBlotches.push({
+        nx: clamp(nx, 0, 1),
+        ny: clamp(ny, 0, 1),
+        seed: rand(),
+        sizeJit: 0.88 + rand() * 0.34,
+        rot: rand() * Math.PI * 2
+      });
+    }
+  }
+
+  // Ko'z atrofi siyoh-chekka nuqtalar (to'lish paytida jonli effekt)
+  const BLOOM_STIPPLES = 220;
+  const bloomStipples = new Array(BLOOM_STIPPLES);
+  for (let i = 0; i < BLOOM_STIPPLES; i++) {
+    bloomStipples[i] = {
+      bIdx: Math.floor(rand() * revealBlotches.length),
+      ang: rand() * Math.PI * 2,
+      dist: 0.65 + rand() * 0.42,
+      r: 0.001 + rand() * 0.0026,
+      a: 0.22 + rand() * 0.46
+    };
+  }
+
+  // Pre-rendered yumshoq siyoh cho'tka muhri (64x64)
+  const stampCanvas = document.createElement('canvas');
+  stampCanvas.width = 64;
+  stampCanvas.height = 64;
+  {
+    const sc = stampCanvas.getContext('2d');
+    const sg = sc.createRadialGradient(32, 32, 6, 32, 32, 31);
+    sg.addColorStop(0.0, 'rgba(0,0,0,1)');
+    sg.addColorStop(0.56, 'rgba(0,0,0,0.96)');
+    sg.addColorStop(0.82, 'rgba(0,0,0,0.48)');
+    sg.addColorStop(1.0, 'rgba(0,0,0,0)');
+    sc.fillStyle = sg;
+    sc.fillRect(0, 0, 64, 64);
+  }
+
+  // Offscreen kompozit va maska canvaslari (tez va silliq destination-in uchun)
+  const compCanvas = document.createElement('canvas');
+  const compCtx = compCanvas.getContext('2d');
+  const maskCanvas = document.createElement('canvas');
+  const maskCtx = maskCanvas.getContext('2d');
+
+  // =========================================================================
+  // 5. RASM YUKLASH VA MONOXROM QILISH (iOS Safari xavfsiz!)
+  // =========================================================================
+  let picture = null;
+
+  function processImageToGrayscale(img) {
+    const maxDim = 1400;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight, 1));
+    const cw = Math.max(1, Math.round(img.naturalWidth * scale));
+    const ch = Math.max(1, Math.round(img.naturalHeight * scale));
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, cw, ch);
+    g.drawImage(img, 0, 0, cw, ch);
+
+    // iOS Safari uchun eng ishonchli luminance konversiya + yumshoq S-kontrast
+    try {
+      const id = g.getImageData(0, 0, cw, ch);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        let l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+        // Yumshoq kontrast egri chizig'i (ko'mir-grafika uslubi)
+        l = clamp((l - 0.5) * 1.12 + 0.52, 0, 1);
+        const v = Math.round(l * 255);
+        d[i] = v;
+        d[i + 1] = v;
+        d[i + 2] = v;
+      }
+      g.putImageData(id, 0, 0);
+    } catch (_err) {
+      // file:// taint bo'lsa fallback
+      g.globalCompositeOperation = 'saturation';
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, cw, ch);
+      g.globalCompositeOperation = 'source-over';
+    }
+
+    // Qirralarni oq qog'ozga yumshoq singdirish (qattiq to'rtburchak bo'lmasin!)
+    const vg = g.createRadialGradient(cw * 0.5, ch * 0.5, Math.min(cw, ch) * 0.36, cw * 0.5, ch * 0.5, Math.hypot(cw, ch) * 0.56);
+    vg.addColorStop(0, 'rgba(255,255,255,0)');
+    vg.addColorStop(0.75, 'rgba(255,255,255,0.12)');
+    vg.addColorStop(1, 'rgba(255,255,255,0.92)');
+    g.fillStyle = vg;
+    g.fillRect(0, 0, cw, ch);
+
+    picture = c;
+  }
+
+  function loadImageSrc(src) {
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => processImageToGrayscale(img);
+    img.onerror = () => console.warn('Rasm topilmadi, protsedural ko\'z ishlatiladi:', src);
+    img.src = src;
+  }
+  loadImageSrc(IMAGE_FILE);
+
+  // HUD'dagi ixtiyoriy lokal rasm tanlash tugmasi
+  const pickBtn = document.getElementById('pickBtn');
+  const fileInput = document.getElementById('fileInput');
+  pickBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    fileInput.click();
+  });
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') loadImageSrc(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // =========================================================================
+  // 6. KO'Z GEOMETRIYASI (Anatomik jihatdan tabiiy va hayotiy!)
+  // =========================================================================
   function upperLidY(u) {
-    // Slightly peaks inward-left (-0.08) and tapers gracefully to sweeping corners
-    const base = -0.145 * Math.pow(Math.max(0, 1 - u * u), 0.95);
-    const sweep = u > 0.35 ? -0.025 * Math.pow((u - 0.35) / 0.65, 2) : 0.015 * Math.pow(Math.max(0, -u - 0.4) / 0.6, 2);
-    return base + sweep;
+    const base = -0.142 * Math.pow(Math.max(0, 1 - u * u), 0.92);
+    const arch = -0.012 * Math.exp(-Math.pow((u + 0.14) / 0.45, 2)); // tabiiy ichki cho'qqi
+    const sweep = u > 0.35 ? -0.022 * Math.pow((u - 0.35) / 0.65, 2) : 0.01 * Math.pow(Math.max(0, -u - 0.45) / 0.55, 2);
+    return base + arch + sweep;
   }
   function lowerLidY(u) {
-    // Soft fuller curve below pupil
-    const base = 0.132 * Math.pow(Math.max(0, 1 - u * u), 0.95);
-    const tilt = -0.018 * u;
+    const base = 0.128 * Math.pow(Math.max(0, 1 - u * u), 0.94);
+    const tilt = -0.014 * u;
     return base + tilt;
   }
 
-  // =========================================================================
-  // 5. CANVAS 2D DRAWING — DUST -> SPINE -> WIREFRAME D -> RIBBON -> EYE
-  // =========================================================================
-  let picture = null; // grayscale copy of the person's image
-  if (IMAGE_FILE) {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const g = c.getContext('2d');
-      g.fillStyle = '#ffffff';
-      g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(img, 0, 0);
-      g.globalCompositeOperation = 'saturation';
-      g.fillStyle = '#808080';
-      g.fillRect(0, 0, c.width, c.height);
-      picture = c;
-    };
-    img.onerror = () => console.warn('Rasm topilmadi: ' + IMAGE_FILE);
-    img.src = IMAGE_FILE;
+  // Uzilishsiz, silliq ko'z qovog'i kalligrafik lentasi (yoriq-bo'linmas poligon!)
+  function drawTaperedRibbon(targetCtx, yFn, offsetY, maxThick, stretchX, eyeW, eyeH, W, alpha) {
+    const N = 48;
+    const topPts = [];
+    const botPts = [];
+    for (let i = 0; i <= N; i++) {
+      const u = -1 + (2 * i) / N;
+      const x = u * eyeW * stretchX;
+      const y = yFn(u) * eyeH + offsetY * W;
+      const taper = Math.sin(((u + 1) * 0.5) * Math.PI);
+      const halfT = (0.0006 + maxThick * 0.5 * Math.pow(Math.max(0, taper), 0.78)) * W;
+      topPts.push([x, y - halfT]);
+      botPts.push([x, y + halfT]);
+    }
+    targetCtx.save();
+    targetCtx.globalAlpha = alpha;
+    targetCtx.fillStyle = '#0c0c0c';
+    targetCtx.beginPath();
+    targetCtx.moveTo(topPts[0][0], topPts[0][1]);
+    for (let i = 1; i <= N; i++) targetCtx.lineTo(topPts[i][0], topPts[i][1]);
+    for (let i = N; i >= 0; i--) targetCtx.lineTo(botPts[i][0], botPts[i][1]);
+    targetCtx.closePath();
+    targetCtx.fill();
+    targetCtx.restore();
   }
 
-  // Patches open one by one until the picture is whole, then fly into the eye
-  function drawPicture(W, H, t) {
-    const fill = smoothstep(6.6, 9.4, t);
-    const zoom = lerp(1, 6, easeInCubic((t - 10.2) / 2.3));
-    const k = Math.min(W / picture.width, H / picture.height) * 0.92;
-    const w = picture.width * k, h = picture.height * k;
-    const ex = (EYE_X - 0.5) * w, ey = (EYE_Y - 0.5) * h;
-    const move = smoothstep(10.2, 12.0, t);
-
-    ctx.save();
-    ctx.globalAlpha = 1 - smoothstep(11.65, 12.55, t);
-    ctx.translate(W * 0.5 + ex * (1 - move), H * 0.49 + ey * (1 - move));
-    ctx.scale(zoom, zoom);
-    ctx.translate(-ex, -ey);
-    if (fill < 1) {
-      const reach = Math.hypot(w, h) * 0.5;
-      ctx.beginPath();
-      for (let i = 0; i < 90; i++) {
-        const d = Math.sqrt(vnoise1(i * 7.3 + 2)) * reach;
-        const a = i * 2.39996;
-        const r = reach * 0.3 * clamp(fill * 2.2 - (i / 90), 0, 1);
-        const x = ex + Math.cos(a) * d, y = ey + Math.sin(a) * d;
-        ctx.moveTo(x + r, y);
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-      }
-      ctx.clip();
+  // Tabiiy egilgan va uchi ingichkalashgan kipriklar (yuqori + pastki)
+  function drawNaturalLashes(targetCtx, eyeW, eyeH, W, alpha) {
+    targetCtx.save();
+    targetCtx.strokeStyle = '#0d0d0d';
+    targetCtx.lineCap = 'round';
+    // Yuqori kipriklar
+    for (let i = 0; i < 48; i++) {
+      const u = -0.82 + (i / 47) * 1.72;
+      const cluster = 0.75 + 0.5 * Math.sin(i * 1.7 + 0.5) * Math.sin(i * 0.6);
+      const bx = u * eyeW * 1.01;
+      const by = upperLidY(u) * eyeH;
+      const len = (0.022 + 0.048 * Math.max(0, Math.sin(((u + 1) * 0.5) * Math.PI))) * W * (0.65 + 0.45 * vnoise1(i * 2.3)) * (0.85 + 0.25 * (u > 0 ? u : 0));
+      const dirX = u * 0.78 + (vnoise1(i * 5.1) - 0.5) * 0.25;
+      const dirY = -0.78 - 0.2 * (1 - Math.abs(u));
+      targetCtx.globalAlpha = alpha * (0.38 + 0.35 * cluster);
+      targetCtx.lineWidth = (0.0012 + 0.0014 * cluster) * W;
+      targetCtx.beginPath();
+      targetCtx.moveTo(bx, by);
+      targetCtx.quadraticCurveTo(
+        bx + dirX * len * 0.45,
+        by + dirY * len * 0.58,
+        bx + dirX * len * 1.08,
+        by + dirY * len * 0.85
+      );
+      targetCtx.stroke();
     }
-    ctx.drawImage(picture, -w / 2, -h / 2, w, h);
-    ctx.restore();
+    // Pastki mayda kipriklar
+    for (let i = 0; i < 24; i++) {
+      const u = -0.70 + (i / 23) * 1.48;
+      const bx = u * eyeW;
+      const by = lowerLidY(u) * eyeH + 0.008 * W;
+      const len = (0.012 + 0.02 * vnoise1(i * 3.7 + 12)) * W * (0.65 + 0.35 * Math.sin(((u + 1) * 0.5) * Math.PI));
+      targetCtx.globalAlpha = alpha * 0.28;
+      targetCtx.lineWidth = 0.0012 * W;
+      targetCtx.beginPath();
+      targetCtx.moveTo(bx, by);
+      targetCtx.quadraticCurveTo(bx + u * len * 0.4, by + len * 0.65, bx + u * len * 0.78, by + len * 0.9);
+      targetCtx.stroke();
+    }
+    targetCtx.restore();
+  }
+
+  // Maskaga organik siyoh to'lishi chizish (0..1 oralig'ida 100% silliq, qirra-sakrashsiz!)
+  function buildRevealMask(mW, mH, fill, focusNX, focusNY, t) {
+    maskCtx.setTransform(1, 0, 0, 1, 0, 0);
+    maskCtx.clearRect(0, 0, mW, mH);
+    if (fill <= 0.001) return;
+
+    const cellW = mW / GRID_X;
+    const cellH = mH / GRID_Y;
+    const maxR = Math.hypot(cellW, cellH) * 1.38;
+
+    for (let i = 0; i < revealBlotches.length; i++) {
+      const b = revealBlotches[i];
+      const dx = b.nx - focusNX;
+      const dy = b.ny - focusNY;
+      const distNorm = clamp(Math.hypot(dx, dy) / 0.85, 0, 1);
+      // Markazdan tashqariga + tasodifiy organik kechikish
+      const start = distNorm * 0.56 + b.seed * 0.26;
+      const local = smoothstep(start, start + 0.24, fill * 1.08);
+      if (local <= 0.005) continue;
+
+      const r = maxR * b.sizeJit * easeOutCubic(local);
+      const bx = b.nx * mW;
+      const by = b.ny * mH;
+      maskCtx.globalAlpha = clamp(local * 1.15, 0, 1);
+      maskCtx.drawImage(stampCanvas, bx - r, by - r, r * 2, r * 2);
+    }
+
+    // Oxirgi 10% da qolgan mikropiksellarni mutlaq 100% ga yumshoq to'ldirish
+    if (fill > 0.88) {
+      maskCtx.globalAlpha = smoothstep(0.88, 1.0, fill);
+      maskCtx.fillStyle = '#000000';
+      maskCtx.fillRect(0, 0, mW, mH);
+    }
+    maskCtx.globalAlpha = 1;
+  }
+
+  // O'suvchi siyoh qirralaridagi mayda jonli zarralar
+  function drawBloomFrontierDust(targetCtx, ox, oy, drawW, drawH, fill, focusNX, focusNY, alpha, S) {
+    if (fill <= 0.02 || fill >= 0.96) return;
+    const cellW = drawW / GRID_X;
+    const cellH = drawH / GRID_Y;
+    const maxR = Math.hypot(cellW, cellH) * 1.25;
+
+    targetCtx.save();
+    targetCtx.fillStyle = '#181818';
+    for (let i = 0; i < BLOOM_STIPPLES; i++) {
+      const s = bloomStipples[i];
+      const b = revealBlotches[s.bIdx];
+      const distNorm = clamp(Math.hypot(b.nx - focusNX, b.ny - focusNY) / 0.85, 0, 1);
+      const start = distNorm * 0.56 + b.seed * 0.26;
+      const local = smoothstep(start, start + 0.24, fill * 1.08);
+      if (local <= 0.04 || local >= 0.86) continue;
+      const edgeFade = Math.sin(local * Math.PI);
+      const r = maxR * b.sizeJit * local * s.dist;
+      const px = ox + b.nx * drawW + Math.cos(s.ang) * r;
+      const py = oy + b.ny * drawH + Math.sin(s.ang) * r;
+      const rad = s.r * S;
+      targetCtx.globalAlpha = s.a * edgeFade * alpha;
+      targetCtx.fillRect(px - rad * 0.5, py - rad * 0.5, rad, rad);
+    }
+    targetCtx.restore();
+  }
+
+  // =========================================================================
+  // 7. ASOSIY CANVAS 2D SAHNALARI (0..28.6s)
+  // =========================================================================
+  function getPhotoMetrics(W, H) {
+    const k = Math.min((W * 0.90) / picture.width, (H * 0.88) / picture.height);
+    const w = picture.width * k;
+    const h = picture.height * k;
+    const ex = (EYE_X - 0.5) * w;
+    const ey = (EYE_Y - 0.5) * h;
+    return { w, h, ex, ey };
+  }
+
+  function renderProceduralEyeLayer(targetCtx, W, H, t, swirlAmt, pupilOpen, lookX, lookY, alpha) {
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const S = Math.min(W, H);
+    const eyeW = W * 0.425;
+    const openScale = lerp(0.18, 1.0, pupilOpen) * (1 + 0.14 * swirlAmt);
+    const eyeH = W * openScale;
+
+    targetCtx.save();
+    targetCtx.translate(cx, cy);
+    targetCtx.globalAlpha = alpha;
+
+    // Tashqi ko'z kosasi mayin ko'mir soyasi
+    const outerHalo = targetCtx.createRadialGradient(0, 0, eyeW * 0.16, 0, 0, eyeW * 1.18);
+    outerHalo.addColorStop(0, 'rgba(18,18,18,0.065)');
+    outerHalo.addColorStop(0.55, 'rgba(15,15,15,0.025)');
+    outerHalo.addColorStop(1, 'rgba(15,15,15,0)');
+    targetCtx.fillStyle = outerHalo;
+    targetCtx.beginPath();
+    targetCtx.ellipse(0, 0, eyeW * 1.24, eyeW * 0.62, 0, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    // Ko'z ichi (sklera, ko'z qorachig'i, iris, yorug'lik aksi)
+    targetCtx.save();
+    targetCtx.beginPath();
+    const STEPS = 56;
+    for (let i = 0; i <= STEPS; i++) {
+      const u = -1 + (2 * i) / STEPS;
+      const x = u * eyeW;
+      const y = upperLidY(u) * eyeH;
+      if (i === 0) targetCtx.moveTo(x, y);
+      else targetCtx.lineTo(x, y);
+    }
+    for (let i = STEPS; i >= 0; i--) {
+      const u = -1 + (2 * i) / STEPS;
+      const x = u * eyeW;
+      const y = lowerLidY(u) * eyeH;
+      targetCtx.lineTo(x, y);
+    }
+    targetCtx.closePath();
+    targetCtx.clip();
+
+    // Sklera (tabiiy oq-kulrang chuqurlik bilan)
+    const scG = targetCtx.createRadialGradient(lookX, lookY, S * 0.16, 0, 0, eyeW * 1.04);
+    scG.addColorStop(0.0, '#fdfdfd');
+    scG.addColorStop(0.66, '#efefef');
+    scG.addColorStop(1.0, '#bebebe');
+    targetCtx.fillStyle = scG;
+    targetCtx.fillRect(-eyeW * 1.2, -eyeW * 0.9, eyeW * 2.4, eyeW * 1.8);
+
+    // Ichki burchakdagi yumshoq soya (caruncle ishorasi)
+    const carG = targetCtx.createRadialGradient(-eyeW * 0.88, 0.01 * eyeH, 1, -eyeW * 0.88, 0.01 * eyeH, eyeW * 0.19);
+    carG.addColorStop(0, 'rgba(95,95,95,0.45)');
+    carG.addColorStop(1, 'rgba(95,95,95,0)');
+    targetCtx.fillStyle = carG;
+    targetCtx.fillRect(-eyeW, -eyeW * 0.3, eyeW * 0.35, eyeW * 0.6);
+
+    // Iris va qorachiq — ko'z qorayishi WebGL Event Horizon radiusi bilan aniq sinxron!
+    const irisR = S * lerp(0.205, 0.245, swirlAmt);
+    const pupilR = S * lerp(0.088, 0.142, swirlAmt);
+
+    targetCtx.save();
+    targetCtx.translate(lookX, lookY);
+
+    // Iris asosiy chuqur gardishi
+    const iBase = targetCtx.createRadialGradient(0, 0, pupilR * 0.82, 0, 0, irisR * 1.06);
+    iBase.addColorStop(0.0, 'rgba(5,5,5,0.98)');
+    iBase.addColorStop(0.28, 'rgba(22,22,22,0.90)');
+    iBase.addColorStop(0.64, 'rgba(66,66,66,0.70)');
+    iBase.addColorStop(0.88, 'rgba(26,26,26,0.88)');
+    iBase.addColorStop(0.97, 'rgba(10,10,10,0.96)'); // aniq limbal ring!
+    iBase.addColorStop(1.0, 'rgba(15,15,15,0)');
+    targetCtx.fillStyle = iBase;
+    targetCtx.beginPath();
+    targetCtx.arc(0, 0, irisR * 1.06, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    // 420 ta silliq radial iris tolalari (swirlAmt oshganda buralib vortexga aylanadi)
+    targetCtx.lineCap = 'round';
+    for (let i = 0; i < IRIS_FIBERS; i++) {
+      const f = irisFibers[i];
+      const r0 = f.r0 * irisR;
+      const r1 = f.r1 * irisR;
+      const rm = (r0 + r1) * 0.5;
+      const tw0 = swirlAmt * 0.42;
+      const tw1 = swirlAmt * 1.25;
+      const tw2 = swirlAmt * 2.40;
+      const breathe = Math.sin(t * 0.65 + f.wave) * 0.02;
+      const a0 = f.a + tw0;
+      const a1 = f.a + f.bend + tw1 + breathe;
+      const a2 = f.a + f.bend * 1.35 + tw2;
+
+      targetCtx.strokeStyle = f.light ? '#e4e4e4' : '#090909';
+      targetCtx.globalAlpha = f.aVal * alpha;
+      targetCtx.lineWidth = f.w * S * (0.85 + 0.45 * swirlAmt);
+      targetCtx.beginPath();
+      targetCtx.moveTo(Math.cos(a0) * r0, Math.sin(a0) * r0);
+      targetCtx.quadraticCurveTo(Math.cos(a1) * rm, Math.sin(a1) * rm, Math.cos(a2) * r1, Math.sin(a2) * r1);
+      targetCtx.stroke();
+    }
+
+    // Nozik ichki collarette nuri
+    targetCtx.globalAlpha = alpha * 0.22 * (1 - swirlAmt * 0.6);
+    targetCtx.strokeStyle = '#ffffff';
+    targetCtx.lineWidth = S * 0.01;
+    targetCtx.beginPath();
+    targetCtx.arc(0, 0, irisR * 0.62, 0, Math.PI * 2);
+    targetCtx.stroke();
+
+    // Qop-qora baxmal qorachiq
+    targetCtx.globalAlpha = alpha;
+    const pG = targetCtx.createRadialGradient(0, 0, pupilR * 0.6, 0, 0, pupilR * 1.12);
+    pG.addColorStop(0.0, '#020202');
+    pG.addColorStop(0.84, '#050505');
+    pG.addColorStop(1.0, 'rgba(5,5,5,0)');
+    targetCtx.fillStyle = pG;
+    targetCtx.beginPath();
+    targetCtx.arc(0, 0, pupilR * 1.12, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    // Hayotiy deraza aksi (corneal catchlight — o'lik stiker bo'lmasligi uchun!)
+    const catchAlpha = alpha * (1 - swirlAmt * 0.92);
+    if (catchAlpha > 0.01) {
+      targetCtx.save();
+      targetCtx.globalAlpha = catchAlpha * 0.88;
+      targetCtx.fillStyle = '#ffffff';
+      targetCtx.beginPath();
+      targetCtx.ellipse(-pupilR * 0.42, -pupilR * 0.46, pupilR * 0.24, pupilR * 0.16, -0.45, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.globalAlpha = catchAlpha * 0.34;
+      targetCtx.beginPath();
+      targetCtx.arc(pupilR * 0.38, pupilR * 0.40, pupilR * 0.09, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.restore();
+    }
+    targetCtx.restore();
+
+    // Yuqori qovoqning ko'z ustiga tushadigan tabiiy soyasi
+    targetCtx.globalAlpha = alpha * 0.56 * (1 - swirlAmt * 0.7);
+    const lidSh = targetCtx.createLinearGradient(0, -eyeH * 0.16, 0, eyeH * 0.03);
+    lidSh.addColorStop(0, 'rgba(8,8,8,0.88)');
+    lidSh.addColorStop(0.55, 'rgba(8,8,8,0.22)');
+    lidSh.addColorStop(1, 'rgba(8,8,8,0)');
+    targetCtx.fillStyle = lidSh;
+    targetCtx.fillRect(-eyeW * 1.1, -eyeH * 0.24, eyeW * 2.2, eyeH * 0.34);
+
+    targetCtx.restore(); // end clip
+
+    // Silliq poligon ko'z qovog'i kalligrafiyasi (yoriq-bo'linmas!)
+    const contourAlpha = alpha * (1 - swirlAmt * 0.65);
+    if (contourAlpha > 0.01) {
+      drawTaperedRibbon(targetCtx, upperLidY, -0.002, 0.022, 1.02, eyeW, eyeH, W, contourAlpha * 0.94);
+      drawTaperedRibbon(
+        targetCtx,
+        u => upperLidY(u) - 0.056 * Math.sin(((u + 1) * 0.5) * Math.PI) * (0.76 + 0.28 * u),
+        -0.011, 0.0085, 0.92, eyeW, eyeH, W, contourAlpha * 0.52
+      );
+      drawTaperedRibbon(
+        targetCtx,
+        u => lowerLidY(u) + 0.009 * Math.sin(((u + 1) * 0.5) * Math.PI),
+        0.012, 0.013, 1.03, eyeW, eyeH, W, contourAlpha * 0.72
+      );
+      drawNaturalLashes(targetCtx, eyeW, eyeH, W, contourAlpha);
+
+      // Qovoq va pastki chetdagi ko'mir chang soyasi
+      targetCtx.fillStyle = '#151515';
+      for (let i = 0; i < EYE_DUST; i++) {
+        const d = eyeDust[i];
+        const x = d.u * eyeW * 1.02;
+        const yB = d.top ? upperLidY(d.u) * eyeH - 0.054 * W : lowerLidY(d.u) * eyeH + 0.015 * W;
+        const y = yB + (d.top ? -d.off : d.off) * W;
+        const r = d.r * W;
+        targetCtx.globalAlpha = d.a * contourAlpha * (1 - 0.35 * Math.abs(d.u));
+        targetCtx.fillRect(x - r * 0.5, y - r * 0.5, r, r);
+      }
+    }
+
+    targetCtx.restore();
   }
 
   function renderInkStage(W, H, t) {
-    // If WebGL failed, render fallback cosmos inside Canvas 2D
-    if (!program) {
+    if (!program || glLost) {
       drawBlackHoleFallback(W, H, t);
     } else {
       ctx.clearRect(0, 0, W, H);
     }
 
-    // No Canvas 2D ink needed during pure deep space black hole (12.8..21.95s)
-    if (t > 12.7) return;
+    // 28.6s dan keyin sof WebGL Gargantua qora tuynugi sahnani boshqaradi
+    if (t > 28.6) return;
 
     const S = Math.min(W, H);
     const cx = W * 0.5;
-    const cy = H * 0.49;
+    const cy = H * 0.5;
 
     // -----------------------------------------------------------------------
-    // Stage 1: Dust particles collapsing into dense vertical charcoal spine
-    // (visible strongly 0..4.5s, fading gently as ink ribbon turns into eye)
+    // 1-BOSQICH (0.0 .. 11.4s): Chang zarralari -> nafas oluvchi vertikal chiziq
     // -----------------------------------------------------------------------
-    if (t < 7.6) {
-      const dustAlphaGlobal = 1.0 - smoothstep(4.8, 7.5, t);
-      const collapseBase = smoothstep(0.0, 1.35, t);
-      const driftFade = smoothstep(2.0, 5.2, t);
+    if (t < 11.6) {
+      const dustFade = 1 - smoothstep(7.2, 11.4, t);
+      const collapse = smoothstep(0.0, 4.4, t);
+      const partOpen = smoothstep(5.0, 8.8, t); // chiziq o'rtadan ochilib qora tuynuk joy ochadi!
 
       ctx.fillStyle = '#111111';
       for (let i = 0; i < DUST_COUNT; i++) {
         const p = dustParticles[i];
-        const ct = easeInOutCubic(clamp((collapseBase - p.delay * 0.35) / 0.72, 0, 1));
-        const px = lerp(p.sx, p.lx, ct);
-        const py = lerp(p.sy, p.ly, ct);
+        const ct = easeInOutCubic(clamp((collapse - p.delay * 0.32) / 0.72, 0, 1));
+        let px = lerp(p.sx, p.lx, ct);
+        let py = lerp(p.sy, p.ly, ct);
 
-        // Subtle organic vertical breathing + horizontal drift once collapsed
-        const sway = Math.sin(t * 1.4 + p.ly * 14.0 + p.delay * 18.0) * 0.004 * (0.3 + ct);
-        // After t=5.4, softly follow the ribbon twist
-        const twist = smoothstep(5.4, 7.4, t);
-        const x0 = (px + sway) * W;
-        const y0 = py * H;
-        const ang = -twist * 0.92;
-        const rx = x0 * Math.cos(ang) - y0 * Math.sin(ang);
-        const ry = x0 * Math.sin(ang) + y0 * Math.cos(ang);
+        // Chiziq o'rtadan gravitatsion kuch bilan yoyilib ochiladi
+        const centerProx = Math.exp(-py * py * 20.0);
+        const pushX = (px >= 0 ? 1 : -1) * partOpen * 0.145 * centerProx;
+        const sway = Math.sin(t * 0.72 + py * 12.0 + p.driftPhase) * 0.004 * (0.3 + ct);
+        px += pushX + sway;
 
-        const a = p.a * dustAlphaGlobal * (1 - 0.35 * driftFade * (Math.abs(p.lx) < 0.015 ? 0 : 1));
-        if (a <= 0.02) continue;
-
+        const a = p.a * dustFade;
+        if (a <= 0.015) continue;
         ctx.globalAlpha = a;
-        const rad = p.r * S * (0.85 + 0.35 * ct);
-        ctx.fillRect(cx + rx - rad * 0.5, cy + ry - rad * 0.5, rad * 1.15, rad * 1.15);
+        const rad = p.r * S * (0.85 + 0.32 * ct);
+        ctx.fillRect(cx + px * W - rad * 0.5, cy + py * H - rad * 0.5, rad * 1.1, rad * 1.1);
       }
 
-      // Solid velvety core spine intensifying from t=0.6..5.4s
-      const spineAlpha = smoothstep(0.45, 1.55, t) * (1 - smoothstep(5.2, 6.7, t));
+      // Asosiy sumi-e vertikal chiziq (nafas oluvchi, qattiq to'rtburchak emas!)
+      const spineAlpha = smoothstep(1.3, 4.2, t) * (1 - smoothstep(6.2, 9.6, t));
       if (spineAlpha > 0.01) {
-        const spineW = lerp(0.018, 0.072, smoothstep(1.3, 3.6, t)) * W;
-        const spineH = lerp(0.42, 0.39, smoothstep(1.5, 4.5, t)) * H;
-        const sg = ctx.createLinearGradient(cx, cy - spineH, cx, cy + spineH);
-        sg.addColorStop(0.0, 'rgba(12,12,12,0)');
-        sg.addColorStop(0.18, `rgba(12,12,12,${(0.35 * spineAlpha).toFixed(3)})`);
-        sg.addColorStop(0.5, `rgba(8,8,8,${(0.95 * spineAlpha).toFixed(3)})`);
-        sg.addColorStop(0.82, `rgba(12,12,12,${(0.35 * spineAlpha).toFixed(3)})`);
-        sg.addColorStop(1.0, 'rgba(12,12,12,0)');
-
-        const rg = ctx.createRadialGradient(cx, cy, spineW * 0.1, cx, cy, spineW * 1.65);
-        rg.addColorStop(0.0, `rgba(8,8,8,${(0.92 * spineAlpha).toFixed(3)})`);
-        rg.addColorStop(0.45, `rgba(14,14,14,${(0.55 * spineAlpha).toFixed(3)})`);
-        rg.addColorStop(1.0, 'rgba(14,14,14,0)');
+        const spineH = lerp(0.36, 0.42, smoothstep(1.5, 4.8, t)) * H;
+        const maxW = lerp(0.004, 0.022, smoothstep(2.0, 5.2, t)) * W;
+        const splitGap = partOpen * S * 0.155; // chiziq ikkiga ajralib qora tuynukka yo'l beradi!
 
         ctx.save();
         ctx.translate(cx, cy);
-        const tiltSpine = -smoothstep(5.4, 7.2, t) * 0.85;
-        ctx.rotate(tiltSpine);
-        ctx.globalAlpha = 1;
-        ctx.scale(1, spineH / Math.max(spineW * 1.65, 1));
-        ctx.fillStyle = rg;
-        ctx.beginPath();
-        ctx.arc(0, 0, spineW * 1.65, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Crisp dark axis filament
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(tiltSpine);
-        ctx.fillStyle = sg;
-        ctx.globalAlpha = spineAlpha * 0.9;
-        ctx.fillRect(-spineW * 0.14, -spineH, spineW * 0.28, spineH * 2);
+        ctx.fillStyle = '#0e0e0e';
+        const SEGS = 44;
+        for (const side of [-1, 1]) {
+          if (partOpen < 0.02 && side === -1) continue;
+          ctx.beginPath();
+          for (let i = 0; i <= SEGS; i++) {
+            const v = -1 + (2 * i) / SEGS;
+            const y = v * spineH;
+            const env = Math.sin(((v + 1) * 0.5) * Math.PI);
+            const bow = Math.exp(-v * v * 7.5) * splitGap * (partOpen < 0.02 ? 0 : side);
+            const w = maxW * Math.pow(Math.max(0, env), 1.4) * (partOpen < 0.02 ? 1.0 : 0.62);
+            const x = bow + w * 0.5;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          for (let i = SEGS; i >= 0; i--) {
+            const v = -1 + (2 * i) / SEGS;
+            const y = v * spineH;
+            const env = Math.sin(((v + 1) * 0.5) * Math.PI);
+            const bow = Math.exp(-v * v * 7.5) * splitGap * (partOpen < 0.02 ? 0 : side);
+            const w = maxW * Math.pow(Math.max(0, env), 1.4) * (partOpen < 0.02 ? 1.0 : 0.62);
+            ctx.lineTo(bow - w * 0.5, y);
+          }
+          ctx.closePath();
+          ctx.globalAlpha = spineAlpha * (partOpen < 0.02 ? 0.92 : 0.68);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
 
     // -----------------------------------------------------------------------
-    // Stage 2: the line opens -> a black hole slowly appears, spins like an eye,
-    // drifts back, then returns while the eye picture fills in around it
+    // 2 & 3-BOSQICH (5.2 .. 17.6s):
+    //   - Chiziqdan sekin qora tuynuk paydo bo'ladi
+    //   - Ko'zdek aylanadi (silliq axial burilish + chap-o'ng nigoh)
+    //   - Ortga chuqurlikka qimirlab, rasmning ko'z qorachig'iga aniq joylashadi!
     // -----------------------------------------------------------------------
-    if (t >= 2.0 && t <= 8.6) {
-      const born = smoothstep(2.0, 4.8, t);
-      const back = smoothstep(4.6, 6.2, t) * (1 - smoothstep(6.6, 8.4, t));
-      const fade = born * (1 - smoothstep(7.6, 8.6, t));
-      const R = W * 0.215 * lerp(0.25, 1, born) * lerp(1, 0.45, back);
-      const spin = t * 0.5 + easeInCubic((t - 2) / 6.6) * 7;
+    let holeTargetX = cx;
+    let holeTargetY = cy;
+    let holeTargetR = S * 0.088; // procedural ko'z qorachig'i o'lchami
 
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#0c0c0c';
-
-      // Orbit strokes: the line bends around the hole
-      for (let i = 0; i < ARC_COUNT; i++) {
-        const q = bowArcs[i];
-        const rr = R * (1.02 + q.radX * 2.2);
-        const a0 = q.phase + spin * (0.5 + q.radY);
-        ctx.globalAlpha = q.alpha * fade * 0.75;
-        ctx.lineWidth = q.thick * S;
-        ctx.beginPath();
-        ctx.ellipse(0, q.cy * R, rr, rr * lerp(1.5, 0.55, born) * (1 + q.skew * 0.3),
-          q.tilt - back * 0.5, a0, a0 + born * (1.4 + q.radY * 5));
-        ctx.stroke();
-      }
-
-      // Iris-like spiral fibres and the dark core
-      ctx.rotate(spin);
-      for (let i = 0; i < IRIS_FIBERS; i++) {
-        const f = irisFibers[i];
-        ctx.globalAlpha = f.alpha * fade;
-        ctx.strokeStyle = f.light ? '#dddddd' : '#0a0a0a';
-        ctx.lineWidth = f.w * W;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(f.a) * R * f.r0, Math.sin(f.a) * R * f.r0);
-        ctx.quadraticCurveTo(
-          Math.cos(f.a + 0.5) * R * 0.85, Math.sin(f.a + 0.5) * R * 0.85,
-          Math.cos(f.a + 1.1) * R * f.r1 * 1.1, Math.sin(f.a + 1.1) * R * f.r1 * 1.1);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = fade;
-      ctx.fillStyle = '#030303';
-      ctx.beginPath();
-      ctx.arc(0, 0, R * 0.52, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    if (picture) {
+      const pm = getPhotoMetrics(W, H);
+      holeTargetX = cx + pm.ex;
+      holeTargetY = cy + pm.ey;
+      holeTargetR = Math.max(10, Math.min(pm.w, pm.h) * 0.048);
     }
 
-    // -----------------------------------------------------------------------
-    // Stage 3: Detailed Charcoal Monochrome Human Eye -> Swirls into Vortex
-    // (t = 7.05s .. 12.6s)
-    // -----------------------------------------------------------------------
-    if (picture && t >= 6.6 && t <= 12.6) {
-      drawPicture(W, H, t);
-    } else if (t >= 7.05 && t <= 12.6) {
-      const eyeOpen = smoothstep(7.1, 8.95, t);     // eyelids smoothly open from narrow slit
-      const eyeDetail = smoothstep(7.45, 9.2, t);   // full razor detail by 00:09.2!
-      const swirlAmt = smoothstep(10.0, 12.35, t);  // iris begins swirling into vortex!
-      const morphTilt = -smoothstep(10.4, 12.25, t) * 0.56; // rotates diagonally matching 12.0s!
-      const morphZoom = lerp(1.0, 2.6, easeInCubic((t - 10.2) / 2.3));
-      const eyeFadeOut = 1.0 - smoothstep(11.65, 12.55, t);
+    if (t >= 5.0 && t <= 17.8) {
+      const born = smootherstep(5.0, 10.6, t);        // chiziqdan sekin paydo bo'lish
+      const gazeT = smootherstep(10.0, 14.5, t);      // ko'zdek aylanish davri
+      const recede = smootherstep(11.6, 16.4, t);     // ortga qimirlash (kichrayish + ko'z joyiga siljish)
+      const fadeOut = 1 - smoothstep(15.2, 17.6, t);  // rasm/ko'z to'lganda yumshoq erib ketish
 
-      if (eyeFadeOut <= 0.005) return;
+      // Ko'zdek silliq nigoh siljishi (chap -> o'ng -> markaz)
+      const eyeLookX = Math.sin((t - 10.2) * 0.95) * S * 0.036 * Math.sin(clamp((t - 10.0) / 5.4, 0, 1) * Math.PI);
+      const eyeLookY = -Math.sin((t - 10.2) * 0.62) * S * 0.015 * Math.sin(clamp((t - 10.0) / 5.4, 0, 1) * Math.PI);
 
-      const eyeW = W * 0.425 * morphZoom; // half-width of almond eye opening
-      const openScale = lerp(0.16, 1.0, eyeOpen) * (1.0 + 0.14 * swirlAmt);
-      const eyeH = W * morphZoom * openScale;
+      const posX = lerp(cx + eyeLookX, holeTargetX, recede);
+      const posY = lerp(cy + eyeLookY, holeTargetY, recede);
+      const startR = S * 0.195;
+      const coreR = lerp(startR * lerp(0.18, 1.0, born), holeTargetR, recede);
+
+      // Bir tekis, sekin aylanish (videodagidek mayin, sakrash yo'q!)
+      const spin = (t - 5.0) * 0.42 + gazeT * 1.15;
+      const orbitFade = born * fadeOut;
 
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(morphTilt);
-      ctx.globalAlpha = eyeFadeOut;
-
-      // 1. Soft charcoal shadow cloud framing the eye outer corner
-      const outerHalo = ctx.createRadialGradient(0, 0, eyeW * 0.18, 0, 0, eyeW * 1.18);
-      outerHalo.addColorStop(0, 'rgba(20,20,20,0.06)');
-      outerHalo.addColorStop(0.55, 'rgba(15,15,15,0.025)');
-      outerHalo.addColorStop(1, 'rgba(15,15,15,0)');
-      ctx.fillStyle = outerHalo;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, eyeW * 1.25, eyeW * 0.65, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Clipped eye interior (sclera, velvety radial iris, obsidian pupil)
-      ctx.save();
-      ctx.beginPath();
-      const STEPS = 56;
-      for (let i = 0; i <= STEPS; i++) {
-        const u = -1 + (2 * i) / STEPS;
-        const x = u * eyeW;
-        const y = upperLidY(u) * eyeH;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let i = STEPS; i >= 0; i--) {
-        const u = -1 + (2 * i) / STEPS;
-        const x = u * eyeW;
-        const y = lowerLidY(u) * eyeH;
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.clip();
-
-      // Crisp bright sclera with soft grey inner shading
-      const scleraG = ctx.createRadialGradient(0, 0, W * 0.16, 0, 0, eyeW * 1.05);
-      scleraG.addColorStop(0.0, 'rgba(255,255,255,1)');
-      scleraG.addColorStop(0.68, 'rgba(242,242,242,1)');
-      scleraG.addColorStop(1.0, 'rgba(198,198,198,1)');
-      ctx.fillStyle = scleraG;
-      ctx.fillRect(-eyeW * 1.2, -eyeW * 0.9, eyeW * 2.4, eyeW * 1.8);
-
-      // Iris geometry (synchronized with WebGL black hole horizon radius at 12.0s!)
-      const irisR = W * lerp(0.195, 0.235, swirlAmt) * morphZoom;
-      const pupilR = W * lerp(0.098, 0.118, swirlAmt) * morphZoom;
-
-      // Base soft dark iris disc gradient
-      const irisBase = ctx.createRadialGradient(0, 0, pupilR * 0.85, 0, 0, irisR * 1.06);
-      irisBase.addColorStop(0.0, 'rgba(6,6,6,0.98)');
-      irisBase.addColorStop(0.32, 'rgba(24,24,24,0.88)');
-      irisBase.addColorStop(0.76, 'rgba(58,58,58,0.68)');
-      irisBase.addColorStop(0.92, 'rgba(22,22,22,0.85)');
-      irisBase.addColorStop(1.0, 'rgba(25,25,25,0)');
-      ctx.fillStyle = irisBase;
-      ctx.beginPath();
-      ctx.arc(0, 0, irisR * 1.06, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 460 velvety radial charcoal iris fibers (twist progressively into black hole!)
+      ctx.translate(posX, posY);
       ctx.lineCap = 'round';
-      for (let i = 0; i < IRIS_FIBERS; i++) {
+
+      // Nozik gravitatsion orbital chiziqlar (chiziqdan yoyilib aylangan!)
+      const orbOpacity = orbitFade * (1 - recede * 0.72);
+      if (orbOpacity > 0.01) {
+        ctx.strokeStyle = '#0c0c0c';
+        for (let i = 0; i < ORBIT_COUNT; i++) {
+          const o = orbits[i];
+          const appear = smoothstep(o.delay * 0.6, o.delay * 0.6 + 0.55, born);
+          if (appear <= 0.01) continue;
+          const rx = coreR * o.rad * lerp(0.65, 1.0, born);
+          const ry = rx * lerp(1.65, o.aspect, born); // vertikal chiziqdan gorizontal diskka aylanish!
+          const a0 = o.startA + spin * o.speed;
+          ctx.globalAlpha = o.a * appear * orbOpacity;
+          ctx.lineWidth = o.w * S * (0.75 + 0.35 * born);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx, ry, o.tilt - gazeT * 0.18, a0, a0 + o.arcLen * appear);
+          ctx.stroke();
+        }
+      }
+
+      // Ko'z irisiga o'xshab aylanuvchi spiral siyoh tolalari
+      ctx.save();
+      ctx.rotate(spin * 0.55);
+      const irisOuterR = coreR * 1.92;
+      const iSoft = ctx.createRadialGradient(0, 0, coreR * 0.85, 0, 0, irisOuterR);
+      iSoft.addColorStop(0.0, 'rgba(6,6,6,0.92)');
+      iSoft.addColorStop(0.32, 'rgba(20,20,20,0.48)');
+      iSoft.addColorStop(0.75, 'rgba(20,20,20,0.12)');
+      iSoft.addColorStop(1.0, 'rgba(20,20,20,0)');
+      ctx.globalAlpha = orbitFade * 0.9;
+      ctx.fillStyle = iSoft;
+      ctx.beginPath();
+      ctx.arc(0, 0, irisOuterR, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < IRIS_FIBERS; i += 2) {
         const f = irisFibers[i];
-        const rStart = f.r0 * irisR;
-        const rEnd = f.r1 * irisR;
-        const rMid = (rStart + rEnd) * 0.5;
-        // Progressive logarithmic swirl matching frame 00:11.5 -> 00:12.0!
-        const twInner = swirlAmt * 0.45;
-        const twMid = swirlAmt * 1.15;
-        const twOuter = swirlAmt * 2.15;
-
-        const a0 = f.a + twInner;
-        const a1 = f.a + f.bend + twMid + Math.sin(t * 0.8 + f.wave) * 0.025;
-        const a2 = f.a + twOuter + f.bend * 1.4;
-
-        ctx.strokeStyle = f.light ? 'rgba(225,225,225,1)' : 'rgba(10,10,10,1)';
-        ctx.globalAlpha = f.alpha * eyeFadeOut * eyeDetail;
-        ctx.lineWidth = f.w * W * (0.8 + 0.5 * swirlAmt);
+        const r0 = coreR * (0.94 + (f.r0 - 0.46) * 0.65);
+        const r1 = coreR * (1.28 + (f.r1 - 0.90) * 1.85);
+        const rm = (r0 + r1) * 0.5;
+        const tw = lerp(0.95, 0.25, recede); // uzoqlashganda ko'z iris tolalaridek tekislanadi
+        ctx.strokeStyle = f.light ? '#d8d8d8' : '#0b0b0b';
+        ctx.globalAlpha = f.aVal * orbitFade * (f.light ? 0.45 : 0.72);
+        ctx.lineWidth = f.w * S * lerp(0.9, 0.45, recede);
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a0) * rStart, Math.sin(a0) * rStart);
+        ctx.moveTo(Math.cos(f.a) * r0, Math.sin(f.a) * r0);
         ctx.quadraticCurveTo(
-          Math.cos(a1) * rMid, Math.sin(a1) * rMid,
-          Math.cos(a2) * rEnd, Math.sin(a2) * rEnd
+          Math.cos(f.a + f.bend + tw * 0.45) * rm,
+          Math.sin(f.a + f.bend + tw * 0.45) * rm,
+          Math.cos(f.a + f.bend + tw * 0.95) * r1,
+          Math.sin(f.a + f.bend + tw * 0.95) * r1
         );
         ctx.stroke();
       }
+      ctx.restore();
 
-      // Soft bright radial sheen ring inside iris (exact subtle texture from 00:09.5)
-      ctx.globalAlpha = eyeFadeOut * 0.24 * eyeDetail;
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = W * 0.012;
+      // Qop-qora Event Horizon markazi + nozik photon ring
+      ctx.globalAlpha = orbitFade;
+      const holeGrad = ctx.createRadialGradient(0, 0, coreR * 0.72, 0, 0, coreR * 1.16);
+      holeGrad.addColorStop(0.0, '#020202');
+      holeGrad.addColorStop(0.84, '#040404');
+      holeGrad.addColorStop(0.94, 'rgba(20,20,20,0.45)');
+      holeGrad.addColorStop(1.0, 'rgba(20,20,20,0)');
+      ctx.fillStyle = holeGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, irisR * 0.67, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Pitch-black velvety pupil
-      ctx.globalAlpha = eyeFadeOut;
-      const pGrad = ctx.createRadialGradient(0, 0, pupilR * 0.62, 0, 0, pupilR * 1.14);
-      pGrad.addColorStop(0.0, '#020202');
-      pGrad.addColorStop(0.84, '#050505');
-      pGrad.addColorStop(1.0, 'rgba(5,5,5,0)');
-      ctx.fillStyle = pGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, pupilR * 1.14, 0, Math.PI * 2);
+      ctx.arc(0, 0, coreR * 1.16, 0, Math.PI * 2);
       ctx.fill();
 
-      // Soft upper eyelid shadow falling over the top of the iris & sclera
-      ctx.globalAlpha = eyeFadeOut * 0.65 * (1.0 - swirlAmt * 0.6);
-      const lidShadow = ctx.createLinearGradient(0, -eyeH * 0.16, 0, eyeH * 0.03);
-      lidShadow.addColorStop(0, 'rgba(8,8,8,0.88)');
-      lidShadow.addColorStop(0.5, 'rgba(8,8,8,0.22)');
-      lidShadow.addColorStop(1, 'rgba(8,8,8,0)');
-      ctx.fillStyle = lidShadow;
-      ctx.fillRect(-eyeW * 1.1, -eyeH * 0.25, eyeW * 2.2, eyeH * 0.35);
-
-      ctx.restore(); // end eye clip
-
-      // 3. Expressive sumi-e / charcoal upper & lower eyelid ink strokes
-      const contourAlpha = eyeFadeOut * (1.0 - swirlAmt * 0.52);
-      ctx.globalAlpha = contourAlpha;
-      ctx.strokeStyle = '#0c0c0c';
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      // Helper for tapered calligraphic stroke along an eyelid curve
-      const drawTaperedLid = (yFn, offsetY, maxThick, stretchX, passes) => {
-        for (let p = 0; p < passes; p++) {
-          const jitterY = (p - (passes - 1) * 0.5) * 0.004 * W;
-          const thickFactor = p === 0 ? 1.0 : 0.45;
-          ctx.globalAlpha = contourAlpha * (p === 0 ? 0.92 : 0.34);
-          for (let i = 0; i < 42; i++) {
-            const u0 = -1 + (2 * i) / 42;
-            const u1 = -1 + (2 * (i + 1)) / 42;
-            const um = (u0 + u1) * 0.5;
-            const taper = Math.sin(((um + 1) * 0.5) * Math.PI);
-            const w = (0.0012 + maxThick * Math.pow(Math.max(0, taper), 0.72)) * W * thickFactor;
-            ctx.lineWidth = w;
-            ctx.beginPath();
-            ctx.moveTo(u0 * eyeW * stretchX, yFn(u0) * eyeH + offsetY * W + jitterY);
-            ctx.lineTo(u1 * eyeW * stretchX, yFn(u1) * eyeH + offsetY * W + jitterY);
-            ctx.stroke();
-          }
-        }
-      };
-
-      // Sweeping dark upper lash line hugging top opening
-      drawTaperedLid(upperLidY, -0.003, 0.022, 1.02, 3);
-      // Expressive double crease above upper lid (iconic in frames 00:08–00:10!)
-      drawTaperedLid(u => upperLidY(u) - 0.056 * Math.sin(((u + 1) * 0.5) * Math.PI) * (0.72 + 0.35 * u), -0.012, 0.008, 0.92, 2);
-      // Graceful lower lid ink line with delicate gap (matches frame 00:09.500!)
-      drawTaperedLid(u => lowerLidY(u) + 0.012 * Math.sin(((u + 1) * 0.5) * Math.PI), 0.014, 0.016, 1.05, 3);
-
-      // Subtle charcoal lash fibers fanning along outer rim
-      ctx.globalAlpha = contourAlpha * 0.42;
-      ctx.lineWidth = 0.0016 * W;
-      for (let i = 0; i < 65; i++) {
-        const u = -0.85 + (i / 64) * 1.75;
-        const bx = u * eyeW;
-        const by = upperLidY(u) * eyeH;
-        const lLen = (0.025 + 0.055 * vnoise1(i * 1.9)) * W * (0.4 + 0.6 * Math.abs(u));
-        const la = -Math.PI * 0.5 + u * 0.85;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + Math.cos(la) * lLen, by + Math.sin(la) * lLen * 0.72);
-        ctx.stroke();
-      }
-
-      // Stippled charcoal ink dust shadowing upper crease and lower lid
-      ctx.fillStyle = '#141414';
-      for (let i = 0; i < EYE_DUST; i++) {
-        const d = eyeDust[i];
-        const x = d.u * eyeW * 1.02;
-        const yBase = d.top ? upperLidY(d.u) * eyeH - 0.055 * W : lowerLidY(d.u) * eyeH + 0.016 * W;
-        const y = yBase + (d.top ? -d.off : d.off) * W;
-        const r = d.r * W;
-        ctx.globalAlpha = d.a * contourAlpha * eyeDetail * (1 - 0.4 * Math.abs(d.u));
-        ctx.fillRect(x - r * 0.5, y - r * 0.5, r, r);
-      }
+      // Yengil oq photon ring (qora tuynukligi aniq sezilishi uchun!)
+      ctx.globalAlpha = orbitFade * 0.55 * (1 - recede * 0.5);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, S * 0.0028);
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR * 0.96, 0, Math.PI * 2);
+      ctx.stroke();
 
       ctx.restore();
+    }
+
+    // -----------------------------------------------------------------------
+    // 4, 5 & 6-BOSQICH (14.4 .. 28.6s):
+    //   - Kam joylari organik siyoh-bloom bilan to'lib rasm/ko'z paydo bo'ladi
+    //   - Sokin pauza (21.2..23.6s)
+    //   - Eksponensial kamera zoomi bilan yana ko'zga kirib aniq black hole!
+    // -----------------------------------------------------------------------
+    if (t >= 14.4) {
+      const fill = smootherstep(14.6, 21.2, t);
+      const zoomEase = easeInOutQuad(clamp((t - 23.4) / 4.8, 0, 1));
+      const zoom = expZoom(1.0, picture ? 7.8 : 2.9, zoomEase);
+      const move = smootherstep(23.4, 26.8, t);
+      const fadeOut = 1 - smoothstep(26.4, 28.1, t);
+
+      if (fadeOut <= 0.005) return;
+
+      const mScale = Math.min(window.devicePixelRatio || 1, 1.5);
+      const cW = Math.max(10, Math.round(W * mScale));
+      const cH = Math.max(10, Math.round(H * mScale));
+      if (compCanvas.width !== cW || compCanvas.height !== cH) {
+        compCanvas.width = cW;
+        compCanvas.height = cH;
+        maskCanvas.width = cW;
+        maskCanvas.height = cH;
+      }
+
+      if (picture) {
+        const { w, h, ex, ey } = getPhotoMetrics(W, H);
+        const ox = cx - w * 0.5;
+        const oy = cy - h * 0.5;
+
+        // 1) Rasmni offscreen compCanvas'ga chizish (sokin zoom + markazga siljish)
+        compCtx.setTransform(mScale, 0, 0, mScale, 0, 0);
+        compCtx.globalCompositeOperation = 'source-over';
+        compCtx.clearRect(0, 0, W, H);
+        compCtx.save();
+        compCtx.translate(cx + ex * (1 - move), cy + ey * (1 - move));
+        compCtx.scale(zoom, zoom);
+        compCtx.translate(-ex, -ey);
+        compCtx.drawImage(picture, -w * 0.5, -h * 0.5, w, h);
+        compCtx.restore();
+
+        // 2) Organik to'lish maskasi (faqat to'lish davrida destination-in)
+        if (fill < 0.999) {
+          buildRevealMask(cW, cH, fill, EYE_X, EYE_Y, t);
+          compCtx.setTransform(1, 0, 0, 1, 0, 0);
+          compCtx.globalCompositeOperation = 'destination-in';
+          compCtx.drawImage(maskCanvas, 0, 0);
+          compCtx.globalCompositeOperation = 'source-over';
+        }
+
+        // 3) Asosiy ekranga o'tkazish
+        ctx.save();
+        ctx.globalAlpha = fadeOut;
+        ctx.drawImage(compCanvas, 0, 0, W, H);
+        ctx.restore();
+
+        // To'lish qirralaridagi mayin ko'mir zarralar
+        drawBloomFrontierDust(ctx, ox, oy, w, h, fill, EYE_X, EYE_Y, fadeOut, S);
+
+        // Rasmga chuqur zoom qilinganda JPEG piksellashmasligi uchun ko'z qorachig'i vortexga aylanadi!
+        const pupilDive = smootherstep(24.9, 27.6, t);
+        if (pupilDive > 0.01) {
+          const px = cx + ex * (1 - move);
+          const py = cy + ey * (1 - move);
+          const rCore = S * lerp(0.055, 0.142, pupilDive);
+          ctx.save();
+          ctx.translate(px, py);
+          const pg = ctx.createRadialGradient(0, 0, rCore * 0.55, 0, 0, rCore * 1.9);
+          pg.addColorStop(0.0, `rgba(4,4,4,${(pupilDive * 0.98).toFixed(3)})`);
+          pg.addColorStop(0.55, `rgba(8,8,8,${(pupilDive * 0.85).toFixed(3)})`);
+          pg.addColorStop(1.0, 'rgba(8,8,8,0)');
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(0, 0, rCore * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      } else {
+        // Rasm fayli bo'lmasa: anatomik jihatdan tabiiy, hayotiy protsedural ko'z!
+        const swirlAmt = smootherstep(24.6, 27.8, t);
+        const pupilOpen = smootherstep(15.0, 20.6, t);
+        const microLookX = Math.sin(t * 0.55) * S * 0.008 * (1 - swirlAmt);
+        const microLookY = Math.cos(t * 0.42) * S * 0.004 * (1 - swirlAmt);
+
+        compCtx.setTransform(mScale, 0, 0, mScale, 0, 0);
+        compCtx.globalCompositeOperation = 'source-over';
+        compCtx.clearRect(0, 0, W, H);
+        compCtx.save();
+        compCtx.translate(cx, cy);
+        compCtx.scale(zoom, zoom);
+        compCtx.translate(-cx, -cy);
+        renderProceduralEyeLayer(compCtx, W, H, t, swirlAmt, pupilOpen, microLookX, microLookY, 1.0);
+        compCtx.restore();
+
+        if (fill < 0.999) {
+          buildRevealMask(cW, cH, fill, 0.5, 0.5, t);
+          compCtx.setTransform(1, 0, 0, 1, 0, 0);
+          compCtx.globalCompositeOperation = 'destination-in';
+          compCtx.drawImage(maskCanvas, 0, 0);
+          compCtx.globalCompositeOperation = 'source-over';
+        }
+
+        ctx.save();
+        ctx.globalAlpha = fadeOut;
+        ctx.drawImage(compCanvas, 0, 0, W, H);
+        ctx.restore();
+
+        drawBloomFrontierDust(ctx, 0, 0, W, H, fill, 0.5, 0.5, fadeOut, S);
+      }
     }
   }
 
   // =========================================================================
-  // 6. RESIZE, RENDER LOOP & MINIMALIST CONTROLS
+  // 8. O'LCHAM, RENDER LOOP VA BOSHQARUV TUGMALARI
   // =========================================================================
   let artW = 360;
   let artH = 490;
@@ -1324,18 +1695,17 @@
     inkCanvas.height = Math.round(artH * dpr);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (gl && program) {
+    if (gl && program && !glLost) {
       gl.viewport(0, 0, glCanvas.width, glCanvas.height);
     }
     updateCodeMetrics();
+    renderFrame(animTime);
   }
-
-  window.addEventListener('resize', resize);
-  resize();
 
   const scrub = document.getElementById('scrub');
   const playBtn = document.getElementById('playBtn');
   const timeLbl = document.getElementById('timeLbl');
+  const hud = document.getElementById('hud');
 
   let playing = true;
   let animTime = 0;
@@ -1347,7 +1717,7 @@
   }
 
   function renderFrame(t) {
-    if (gl && program) {
+    if (gl && program && !glLost) {
       gl.useProgram(program);
       gl.uniform2f(uResLoc, glCanvas.width, glCanvas.height);
       gl.uniform1f(uTimeLoc, t);
@@ -1357,7 +1727,7 @@
     updateCodeTicker(t);
 
     scrub.value = t.toFixed(2);
-    timeLbl.textContent = `${formatTime(t)} / 00:22`;
+    timeLbl.textContent = `${formatTime(t)} / ${formatTime(DURATION)}`;
   }
 
   function tick(now) {
@@ -1377,6 +1747,10 @@
     lastStamp = performance.now();
   }
 
+  // Mobil va kompyuter uchun xavfsiz boshqaruv
+  hud.addEventListener('pointerdown', (e) => e.stopPropagation());
+  hud.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
   stage.addEventListener('click', (e) => {
     if (e.target.closest('#hud')) return;
     setPlaying(!playing);
@@ -1389,6 +1763,7 @@
 
   scrub.addEventListener('input', (e) => {
     animTime = parseFloat(e.target.value) || 0;
+    lastStamp = performance.now();
     renderFrame(animTime);
   });
 
@@ -1398,12 +1773,13 @@
       setPlaying(!playing);
     } else if (e.key === 'r' || e.key === 'R') {
       animTime = 0;
+      lastStamp = performance.now();
       renderFrame(0);
     }
   });
 
-  // Start animation loop
-  renderFrame(0);
+  window.addEventListener('resize', resize);
+  resize();
   requestAnimationFrame(tick);
 })();
 </script>
