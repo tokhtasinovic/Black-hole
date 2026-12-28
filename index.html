@@ -5,182 +5,626 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chiziq, ko‘z va qora tuynuk</title>
 <style>
-html,body{margin:0;height:100%;background:#000;overflow:hidden}
-canvas{display:block;width:100%;height:100%;touch-action:manipulation}
+html,body{
+  margin:0;
+  height:100%;
+  background:#000;
+  overflow:hidden;
+  user-select:none;
+  -webkit-user-select:none;
+}
+canvas{
+  position:fixed;
+  inset:0;
+  display:block;
+  width:100%;
+  height:100dvh;
+  touch-action:manipulation;
+}
+#fallback{
+  position:fixed;
+  inset:0;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+  color:#bbb;
+  font:15px/1.5 -apple-system,system-ui,sans-serif;
+  text-align:center;
+}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="fallback">Brauzeringiz WebGL ni qo‘llab-quvvatlamaydi.</div>
 <script>
-// Rasm (ixtiyoriy): fayl shu index.html yonida tursin
+// Rasm (ixtiyoriy): fayl shu index.html yonida tursin (GitHub Pages / lokal server orqali)
 const IMAGE_FILE = '1607B3F0-3938-4D1B-907D-3A73294CFD14.jpeg';
 const EYE_X = 0.5, EYE_Y = 0.5;   // rasmdagi ko‘z o‘rni (0..1, chapdan va yuqoridan)
+const PHOTO_SCALE = 1.05;         // rasm kattaligi (kattaroq = uzoqroq/ko‘proq joy ko‘rinadi)
+const LOOP = 42.0;                // umumiy sikl davomiyligi (soniya)
 
 const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
-uniform vec2 res, eye; uniform float t, has, asp; uniform sampler2D img;
-float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+1.),f.x), f.y); }
-float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*noise(p); p=p*2.03+17.1; a*=.5; } return v; }
-// quintic ease: velocity and acceleration are zero at both ends, so nothing jerks
-float ease(float a,float b,float x){ x=clamp((x-a)/(b-a),0.,1.); return x*x*x*(x*(x*6.-15.)+10.); }
-mat2 rot(float a){ return mat2(cos(a),-sin(a),sin(a),cos(a)); }
+#else
+precision mediump float;
+#endif
+
+uniform vec2 res, eye;
+uniform float t, has, asp, photoScale;
+uniform sampler2D img;
+
+float sq(float x){ return x * x; }
+
+float hash(vec2 p){
+  p = fract((p + vec2(0.13, 0.29)) * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p){
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+const mat2 OCT = mat2(0.80, -0.60, 0.60, 0.80);
+
+float fbm(vec2 p){
+  float v = 0.0, a = 0.5;
+  for(int i = 0; i < 4; i++){
+    v += a * noise(p);
+    p = OCT * p * 2.06 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// smoothstep(a, b, x) da har doim a < b bo‘lishi uchun kamayuvchi yordamchi
+float sDown(float lo, float hi, float x){
+  return 1.0 - smoothstep(lo, hi, x);
+}
+
+// Quintic ease: boshlanish va tugashda tezlik ham, tezlanish ham nol
+float ease(float a, float b, float x){
+  float u = clamp((x - a) / (b - a), 0.0, 1.0);
+  return u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+}
+
+mat2 rot(float a){
+  float c = cos(a), s = sin(a);
+  return mat2(c, -s, s, c);
+}
+
+// C1 silliq min: aylanish vaqti orqaga qaytmasdan nolga sekinlashadi
+float softMin(float x, float m, float k){
+  float h = max(k - abs(x - m), 0.0) / k;
+  return min(x, m) - h * h * k * 0.25;
+}
+
+vec3 aces(vec3 x){
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// Assimetrik real odam ko‘zi (chapda ichki ko‘z yoshi kanali, o‘ngda tashqi ko‘tarilgan burchak)
+void eyeLids(float x, float open, out float top, out float bot, out float archT, out float archB, out float s){
+  float W = 0.365;
+  s = clamp((x / W + 1.0) * 0.5, 0.0, 1.0);
+  float base = 0.018 * (2.0 * s - 1.0) * open;
+  float sh = 4.0 * s * (1.0 - s);
+  archT = sh * (1.0 + 0.55 * (0.44 - s));
+  archB = sh * (1.0 + 0.55 * (s - 0.50));
+  float duct = 0.015 * exp(-sq(s / 0.095)) * smoothstep(0.0, 0.06, s);
+  top = base + 0.146 * open * archT;
+  bot = base - (0.132 * archB + duct) * open;
+}
+
+// Gridga tushmaydigan, harorat rangli yulduz qatlami
+vec3 starLayer(vec2 sp, float scale, float thresh, float px, float seed){
+  vec2 gv = sp * scale;
+  vec2 cell = floor(gv);
+  vec2 f = fract(gv);
+  float h = hash(cell + seed);
+  if(h < thresh) return vec3(0.0);
+  vec2 offset = vec2(0.18, 0.18) + 0.64 * vec2(hash(cell + seed + 13.7), hash(cell + seed + 41.3));
+  float d = length(f - offset);
+  float b = (h - thresh) / (1.0 - thresh);
+  float rStar = max(mix(0.035, 0.115, b * b), px * scale * 1.15);
+  float core = sDown(0.0, rStar, d);
+  float glow = exp(-d * 10.0) * 0.25 * b;
+  vec3 tint = mix(vec3(0.76, 0.85, 1.0), vec3(1.0, 0.88, 0.72), hash(cell + seed + 7.1));
+  return tint * (core * core * (0.28 + 0.72 * b) + glow);
+}
+
+vec3 bhColor(float intensity, float dop){
+  vec3 recede = vec3(0.76, 0.27, 0.07);  // uzoqlashayotgan cheti: qahrabo-olov rang
+  vec3 mid    = vec3(1.00, 0.64, 0.29);  // oltinsimon disk
+  vec3 bright = vec3(1.00, 0.94, 0.84);  // yaqinlashayotgan qismi: issiq oq-oltin
+  float heat = clamp(intensity * 0.65 + dop * 0.24, 0.0, 1.0);
+  vec3 c = mix(recede, mid, smoothstep(0.0, 0.56, heat));
+  c = mix(c, bright, smoothstep(0.46, 1.0, heat));
+  return c * intensity;
+}
 
 void main(){
-  vec2 uv=(gl_FragCoord.xy-.5*res)/min(res.x,res.y);
+  float minRes = min(res.x, res.y);
+  vec2 uv = (gl_FragCoord.xy - 0.5 * res) / minRes;
 
-  float line = ease(.8,6.,t);      // line seeps out of the dark
-  float hole = ease(5.5,14.,t);    // space bends, the hole opens
-  float open = ease(13.,21.,t);    // the line parts into eyelids
-  float back = ease(19.,28.,t);    // slow pull back
-  float fill = ease(20.,30.,t);    // missing areas fill in
-  float dive = ease(32.,41.,t);    // approach the pupil
-  float gone = ease(33.,39.5,t);   // eye and picture dissolve
+  // Mantiqiy, bir tekis hikoya bosqichlari (0..42 soniya)
+  float line = ease(0.4, 4.8, t);      // zulmatdan chiziq chiqishi
+  float hole = ease(4.2, 11.2, t);     // massa paydo bo‘lishi va fazoni egishi
+  float open = ease(11.0, 18.0, t);    // halqa -> qovoqlar, disk -> tinch iris
+  float back = ease(16.8, 25.5, t);    // sekin orqaga chekinish
+  float fill = ease(17.5, 25.5, t);    // orbital anatomiya / rasm chiqishi
+  float dive = ease(28.5, 36.5, t);    // qorachiqqa yaqinlashish
+  float gone = ease(29.2, 35.0, t);    // ko‘zning qora tuynukka erib ketishi
 
-  float zoom = exp(mix(mix(0.,log(1.7),back), log(.6), dive));
-  vec2 p = uv*zoom;
-  float r = length(p), r2 = max(r*r,1e-5);
+  // Telefon va desktop uchun xavfsiz masshtab (oxirida disk qirqilib qolmaydi)
+  float zoom = exp(mix(mix(log(0.96), log(1.38), back), log(0.92), dive));
+  float px = zoom / minRes;
+  vec2 p = uv * zoom;
 
-  // background stars, lensed by the same mass
-  float E = .13*hole;
-  vec2 sp = p*(1.-E*E/r2);
-  vec2 cell = floor(sp*90.);
-  float col = step(.992,hash(cell))*smoothstep(.4,0.,length(fract(sp*90.)-.5))*.5*hole;
+  // Rasm bo‘lmaganda qosh-ko‘z muvozanati uchun yengil markazlash
+  p.x += 0.042 * fill * (1.0 - has) * (1.0 - dive);
 
-  // the line: lensed into a ring, later shaped into the two lids
-  vec2 q = p*(1.-pow(E*(1.-open),2.)/r2);
-  float W=.42, u=clamp(q.x/W,-1.,1.), arch=1.-u*u;
-  float top=.19*open*arch, bot=-.14*open*arch;
-  float d=min(abs(q.y-top),abs(q.y-bot));
-  float reach=smoothstep(line*1.5,line*1.5-.5,abs(q.x));
-  float lid=mix(1., smoothstep(W+.12,W-.04,abs(q.x)), open);
-  float stroke=(exp(-d*d/2.5e-6)+.22*exp(-d*70.))*reach*lid*line*(1.-gone);
+  float r = length(p);
+  float rSafe = max(r, 1e-4);
 
-  float inside = smoothstep(-.006,.006,p.y-bot)*smoothstep(-.006,.006,top-p.y)*step(abs(p.x),W)*open;
+  // Qorachiq va voqealar ufqi o‘lchami (yagona uzluksiz radius)
+  float Rs = mix(0.095, 0.056, open);
+  Rs = mix(Rs, 0.105, dive);
+  Rs *= hole;
+  Rs += 0.002 * sin(t * 1.15) * open * (1.0 - dive);
 
-  // iris / accretion fibres: one slow, constant rotation
-  vec2 sw = rot(t*.13 + .05/(r+.08))*p/max(r,1e-4);
-  float fib = fbm(sw*9. + r*7.);
-  float Rs=.075*hole;
-  float ring = exp(-pow((r-Rs*1.18)/.005,2.))*.85;
-  float halo = smoothstep(Rs,Rs*1.2,r)*exp(-max(r-Rs,0.)*17.)*(.25+1.1*fib*fib);
-  float iris = smoothstep(.172,.150,r)*smoothstep(Rs,Rs+.02,r)*(.08+.85*fib*fib);
+  float shadowEarly = smoothstep(max(Rs * 0.96, 1e-4), Rs * 1.03 + px, r);
+  vec3 col = vec3(0.0);
 
-  // sclera with natural shading under the upper lid
-  float sclera = (.56-.9*p.x*p.x)*(1.-.6*smoothstep(top-.09,top,p.y));
-  float eyeCol = mix(sclera, iris*(1.-.5*smoothstep(top-.07,top,p.y)), smoothstep(.178,.16,r));
-  eyeCol += .8*exp(-dot(p-vec2(.045,.05),p-vec2(.045,.05))/1.2e-4);   // catch light
-  float body = mix(halo+ring, mix((halo+ring)*(1.-open), eyeCol, inside), open);
-  col = mix(col, col*(1.-inside), open) + body*hole*(1.-gone);
-
-  // the rest of the picture: skin, crease, brow, lashes
-  float n = fbm(p*5.)*.55 + r*.55;
-  float m = smoothstep(n-.12, n+.12, fill*1.15-.1);
-  float skin = (.22+.34*fbm(p*3.5)+.035*noise(p*140.))*exp(-dot(p*vec2(1.1,1.5),p*vec2(1.1,1.5))*1.6);
-  float socket = smoothstep(.0,.13,max(p.y-top,bot-p.y));
-  skin *= .45+.75*socket;
-  float crease = exp(-pow((p.y-top-.055*arch)/.009,2.))*arch;
-  float browY = .335-.28*pow(p.x-.04,2.);
-  float brow = exp(-pow((p.y-browY)/.028,2.))*smoothstep(.46,.18,abs(p.x-.03))
-             * smoothstep(.35,.75,noise(vec2((p.x-p.y*.9)*190.,p.y*22.)));
-  float h = p.y-top;
-  float lash = smoothstep(.0,.004,h)*smoothstep(.07*arch+.012,0.,h)
-             * pow(max(0.,sin((p.x - h*u*1.3)*230.+noise(vec2(p.x*40.,0.))*3.)),6.)*step(abs(p.x),W);
-  float face = skin*(1.-.55*crease) * (1.-.85*brow) * (1.-lash);
-  float pic = face*(1.-inside);
-
-  float photo = 0.;
-  if(has>.5){
-    vec2 st = eye + p/vec2(1.05,1.05/asp);
-    vec2 edge = smoothstep(vec2(0),vec2(.12),st)*smoothstep(vec2(0),vec2(.12),1.-st);
-    photo = dot(texture2D(img,st).rgb,vec3(.3,.59,.11))*edge.x*edge.y;
-  }
-  col += pic*m*open*(1.-gone);
-  col *= 1. - lash*inside*m;
-  col += stroke*.9*(1.-.75*fill);
-  col = mix(col, photo, has*m*(1.-gone));
-  col *= 1. - smoothstep(Rs+.004,Rs-.004,r)*max(1.-has*fill, gone);   // event horizon
-
-  // final, clean black hole: thin tilted disk + the bent image of its far side
-  if(gone>0.){
-    vec2 k = rot(-.22)*p;
-    float dr = length(k*vec2(1.,5.2));
-    float flow = .55+.6*fbm(vec2(atan(k.y*5.2,k.x)*2.-t*.5, dr*38.));
-    float beam = 1.-.45*clamp(k.x/.25,-1.,1.);   // Doppler: approaching side is brighter
-    float disk = smoothstep(.095,.12,dr)*smoothstep(.34,.17,dr)*flow*beam*.8;
-    float front = step(k.y,0.);
-    float shadow = smoothstep(Rs-.003,Rs+.003,r);
-    float arcs = exp(-pow((r-Rs*1.5)/(Rs*.28),2.))*flow*beam*(.25+.5*smoothstep(-.02,.1,k.y));
-    float bh = (arcs+ring)*shadow + disk*mix(shadow,1.,front);
-    col = mix(col, col*shadow + bh, gone);
+  // --- Yulduzli fon (gravitatsion lensing bilan, katak nuqsonisiz) ---
+  float eLens = mix(0.135 * hole * (1.0 - open), Rs * 1.32, gone);
+  float r2Soft = r * r + sq(0.045 * eLens) + 1e-5;
+  vec2 sp = p * (1.0 - (eLens * eLens) / r2Soft);
+  float starVis = max(hole, gone) * (0.55 + 0.45 * gone);
+  float starMask = smoothstep(max(eLens * 0.55, 0.01), max(eLens * 1.12, 0.02), r) * shadowEarly;
+  if(starVis > 0.001){
+    vec3 st = starLayer(sp, 44.0, 0.968, px, 2.3) * 0.72
+            + starLayer(sp, 86.0, 0.958, px, 19.7) * 0.36;
+    col += st * starVis * mix(starMask, 1.0, 0.15 * (1.0 - gone)) * (1.0 - fill * (1.0 - gone) * 0.92);
   }
 
-  col *= ease(0.,1.5,t)*(1.-ease(45.,48.,t));
-  col = col/(1.+col*col*.18);                       // soft highlights, no glare
-  col *= 1.-.35*dot(uv,uv);
-  col += (hash(gl_FragCoord.xy+fract(t))-.5)*.012;
-  gl_FragColor=vec4(vec3(col),1.);
-}`;
+  // --- Ko‘z qovoq konturi (barcha qatlamlar uchun YAGONA p-fazoda) ---
+  float W = 0.365;
+  float top, bot, archT, archB, s;
+  eyeLids(p.x, open, top, bot, archT, archB, s);
+
+  float inY = min(p.y - bot, top - p.y);
+  float inside = smoothstep(-px * 1.5, px * 1.5, inY) * smoothstep(0.0, 0.12, open);
+
+  // --- Boshlang‘ich chiziq -> Lensed Eynshteyn halqasi -> Qovoq chizig‘i ---
+  float strokeFade = line * sDown(0.0, 0.74, fill) * (1.0 - gone);
+  if(strokeFade > 0.001){
+    float e0 = 0.135 * hole * (1.0 - open);
+    float r2 = max(r * r, 1e-4);
+    float r4 = r2 * r2;
+    vec2 q = p * (1.0 - (e0 * e0) / r2);
+    // Gradient normallashtirish: Eynshteyn halqasi yo‘g‘onlashib ketmasligi uchun
+    float dqyDx = 2.0 * e0 * e0 * p.x * p.y / r4;
+    float dqyDy = 1.0 - e0 * e0 * (p.x * p.x - p.y * p.y) / r4;
+    float grad = clamp(length(vec2(dqyDx, dqyDy)), 0.35, 3.2);
+    float dLensed = abs(q.y) / grad;
+    float wLine = max(0.0022, px * 1.35);
+    float reach = sDown(line * 1.45 - 0.42, line * 1.45, abs(p.x));
+    float innerCut = mix(1.0, smoothstep(e0 * 0.78, e0 * 1.08, r), hole * (1.0 - open));
+    float sideRetract = mix(1.0, sDown(W - 0.03, W + 0.14, abs(p.x)), open);
+    float sLensed = (exp(-sq(dLensed / wLine)) + 0.24 * exp(-dLensed * 58.0))
+                  * reach * innerCut * sideRetract;
+
+    // Qovoq bilan pikselma-piksel birga yuruvchi chiziq
+    float dLids = min(abs(p.y - top), abs(p.y - bot));
+    float lidMask = sDown(W - 0.015, W + 0.045, abs(p.x));
+    float sLids = (exp(-sq(dLids / wLine)) + 0.18 * exp(-dLids * 65.0)) * lidMask;
+
+    float stroke = mix(sLensed, sLids, ease(0.0, 0.50, open)) * strokeFade;
+    col += vec3(0.95, 0.90, 0.82) * stroke * 0.92;
+  }
+
+  // --- Dastlabki qora tuynuk halosi (faqat ko‘z ochilguncha) ---
+  float preMask = hole * sDown(0.0, 0.65, open) * (1.0 - gone);
+  if(preMask > 0.001){
+    float swirlPre = 0.35 * t;
+    vec2 pr = rot(swirlPre - 0.14 / (r + 0.09)) * (p / rSafe);
+    float pf = fbm(pr * 3.8 + vec2(r * 16.0, 0.0));
+    float pRing = exp(-sq((r - Rs * 1.08) / (Rs * 0.08 + 0.002))) * 0.85;
+    float pHalo = smoothstep(Rs * 0.95, Rs * 1.25, r) * exp(-max(r - Rs, 0.0) * 14.0)
+                * (0.28 + 0.95 * pf * pf);
+    col += bhColor((pRing + pHalo) * preMask, -0.25 * clamp(p.x / 0.22, -1.0, 1.0)) * shadowEarly;
+  }
+
+  // --- Real anatomik ko‘z ---
+  float eyeVis = open * (1.0 - gone);
+  vec2 pEye = p - vec2(0.0, 0.006);
+  float rEye = length(pEye);
+  float rEyeSafe = max(rEye, 1e-4);
+
+  if(eyeVis > 0.001 && inside > 0.001){
+    float rIris = 0.162;
+
+    // Aylanish orqaga qaytmasdan silliq to‘xtaydi: disk -> tinch radial iris
+    float swirlAng = 0.28 * softMin(t, 13.8, 5.5);
+    vec2 dir = rot(swirlAng - (1.0 - open) * 0.12 / (rEye + 0.07)) * (pEye / rEyeSafe);
+
+    // Atan() siz, 360° chok-seamsiz radial iris tolalari
+    float fib1 = fbm(dir * 5.6 + pEye * 1.8);
+    float fib2 = fbm(dir * 14.2 + vec2(3.1, -5.4) + pEye * 3.2);
+    float fib3 = noise(dir * 29.0 + pEye * 4.5);
+    float strands = 0.45 * fib1 + 0.35 * fib2 + 0.20 * fib3;
+
+    // Iris zonalari: to‘q chetki limbal halqa, kollaret, iliq ichki qism
+    float collR = Rs + 0.044 + 0.010 * fib1;
+    float collarette = exp(-sq((rEye - collR) / 0.020));
+    float limbal = smoothstep(rIris - 0.028, rIris - 0.003, rEye);
+    float pupilRim = sDown(Rs, Rs + 0.022, rEye);
+
+    vec3 irisOuter = vec3(0.17, 0.22, 0.24);
+    vec3 irisMid   = vec3(0.38, 0.29, 0.19);
+    vec3 irisWarm  = vec3(0.64, 0.45, 0.23);
+    vec3 irisCol = mix(irisOuter, irisMid, smoothstep(0.32, 0.78, strands));
+    irisCol = mix(irisCol, irisWarm, collarette * (0.45 + 0.45 * fib2));
+    irisCol *= (0.48 + 0.72 * strands) * (1.0 - 0.38 * pupilRim) * (1.0 - 0.68 * limbal);
+
+    // Shox parda sinishidan past-o‘ng qismda iliq yorug‘lik aksi
+    float bounce = exp(-dot(pEye - vec2(0.055, -0.055), pEye - vec2(0.055, -0.055)) / 0.0065);
+    irisCol += vec3(0.28, 0.19, 0.10) * bounce * (1.0 - limbal) * smoothstep(Rs, Rs + 0.02, rEye);
+
+    // Sklera (oq qism) — yumshoq sharsimon soya va mayda tabiiy burchak iliqligi
+    float sCurve = 1.0 - 0.45 * smoothstep(0.16, W + 0.02, abs(p.x));
+    vec3 sclera = vec3(0.84, 0.81, 0.77) * sCurve;
+    // Tashqi va ichki burchaklarda yengil pushti-iliq soya
+    float cornerWarm = smoothstep(0.20, W, abs(p.x));
+    sclera = mix(sclera, vec3(0.66, 0.44, 0.40), cornerWarm * 0.32);
+    // Ko‘zga yaqin bilinar-bilinmas mikro tomirchalar
+    float veinN = fbm(p * vec2(12.0, 26.0) + vec2(4.0, 1.2));
+    float vein = smoothstep(0.76, 0.90, veinN) * smoothstep(0.22, 0.34, abs(p.x));
+    sclera = mix(sclera, vec3(0.58, 0.28, 0.26), vein * 0.18);
+
+    // Ichki ko‘z yoshi kanali (karunkula)
+    float car = smoothstep(0.095, 0.015, s) * sDown(0.012, 0.055, length(p - vec2(-0.325, -0.022)));
+    sclera = mix(sclera, vec3(0.62, 0.32, 0.30), car * 0.78);
+
+    // Ko‘z ichidagi umumiy rang: limbal chegarasi yumshoq
+    float irisMask = sDown(rIris - 0.008, rIris + 0.004, rEye);
+    vec3 eyeCol = mix(sclera, irisCol, irisMask);
+
+    // Qorachiqning chuqur qora ichi
+    float pupilMask = sDown(Rs - px, Rs + px * 1.6, rEye);
+    eyeCol = mix(eyeCol, vec3(0.004, 0.004, 0.006), pupilMask);
+
+    // Yuqori qovoq va kipriklarning ko‘z ustiga tushadigan soyasi
+    float lidAO = 1.0 - 0.62 * sDown(0.0, 0.082, top - p.y);
+    float botAO = 1.0 - 0.24 * sDown(0.0, 0.032, p.y - bot);
+    eyeCol *= lidAO * botAO;
+
+    // Pastki qovoq chetida nam ko‘z yoshi yaltirashi (meniskus)
+    float meniscus = exp(-sq((p.y - bot - 0.0045) / 0.0038)) * smoothstep(0.06, 0.22, s) * sDown(0.82, 0.98, s);
+    eyeCol += vec3(0.45, 0.43, 0.40) * meniscus * 0.38;
+
+    // Shox parda aksi (oynadan tushgan tabiiy yuqori-chap yorug‘lik — qorachiq USTIDA!)
+    vec2 cPos = rot(-0.25) * (pEye - vec2(-0.048, 0.052));
+    float winMain = sDown(0.008, 0.026, max(abs(cPos.x) * 0.88, abs(cPos.y) * 1.05));
+    float winSoft = exp(-dot(cPos, cPos) / 0.0018) * 0.25;
+    float glint2 = exp(-dot(pEye - vec2(0.052, 0.032), pEye - vec2(0.052, 0.032)) / 9e-5) * 0.32;
+    vec3 catchL = vec3(1.0, 0.97, 0.92) * (winMain * 0.92 + winSoft + glint2) * (0.45 + 0.55 * lidAO);
+    eyeCol += catchL * smoothstep(0.05, 0.60, open);
+
+    // Dastlabki qora tuynukdan ko‘zga o‘tishda atrofini qorong‘ulashtirib silliq qo‘yish
+    col = mix(col, eyeCol, inside * eyeVis);
+  }
+
+  // --- Yuz / orbital anatomiya (faqat rasm bo‘lmaganda) ---
+  float faceAmt = fill * (1.0 - has) * (1.0 - gone);
+  if(faceAmt > 0.001){
+    float revealN = fbm(p * 4.5) * 0.28 + r * 0.90;
+    float reveal = smoothstep(revealN - 0.14, revealN + 0.14, fill * 1.25 - 0.08);
+    float wFace = reveal * (1.0 - gone);
+
+    // Yumshoq Rembrandt yorug‘lik (yuqori-chapdan tushadi, dog‘li fbm yo‘q!)
+    float keyL = clamp(0.66 - 0.58 * p.x + 0.52 * p.y, 0.18, 1.0);
+    float falloff = exp(-dot(p * vec2(0.95, 1.22), p * vec2(0.95, 1.22)) * 1.35);
+
+    // Qovoq osti va usti relyefi (anatomik hajm)
+    float hU = p.y - top;
+    float hL = bot - p.y;
+    float creaseY = top + (0.030 + 0.022 * archT) * open;
+    float creaseDist = p.y - creaseY;
+    float creaseShadow = exp(-sq(creaseDist / 0.015)) * (0.45 + 0.55 * archT) * smoothstep(0.04, 0.22, s) * sDown(0.86, 1.02, s);
+    float lidPillow = exp(-sq((hU - 0.022 * archT) / 0.022)) * archT * 0.18;
+    float browBone = exp(-sq((p.y - 0.24) / 0.065)) * exp(-sq((p.x - 0.02) / 0.34)) * 0.24;
+    float tearTrough = exp(-sq((hL - 0.058 * archB - 0.012) / 0.028)) * smoothstep(0.02, 0.24, s) * sDown(0.68, 0.96, s) * 0.22;
+    float lowerPuff = exp(-sq((hL - 0.022) / 0.018)) * archB * 0.14;
+    float nasalShadow = smoothstep(-0.28, -0.52, p.x) * 0.28;
+
+    float tone = (0.34 + 0.36 * keyL + lidPillow + browBone + lowerPuff - tearTrough - nasalShadow) * falloff;
+    // Teri uchun juda nozik mikro tekstura (katta dog‘larsiz)
+    float pores = (noise(p * 170.0) - 0.5) * 0.024 + (fbm(p * 18.0) - 0.5) * 0.028;
+    tone = max(tone + pores * falloff, 0.01);
+
+    vec3 skinDark = vec3(0.18, 0.12, 0.10);
+    vec3 skinMid  = vec3(0.56, 0.42, 0.35);
+    vec3 skinHi   = vec3(0.84, 0.69, 0.58);
+    vec3 skinCol = mix(skinDark, skinMid, smoothstep(0.05, 0.48, tone));
+    skinCol = mix(skinCol, skinHi, smoothstep(0.42, 0.90, tone));
+    skinCol *= 1.0 - 0.54 * creaseShadow;
+
+    // Qosh — 3 qavatli moire’siz tabiiy yo‘nalishli tuklar
+    float bx = clamp((p.x + 0.37) / 0.89, 0.0, 1.0);
+    float browArc = 0.268 + 0.072 * sin(bx * 2.25) - 0.088 * sq(max(bx - 0.58, 0.0) / 0.42);
+    float browHalf = mix(0.044, 0.011, smoothstep(0.32, 1.0, bx));
+    float bBody = sDown(browHalf * 0.28, browHalf, abs(p.y - browArc));
+    bBody *= smoothstep(0.0, 0.15, bx) * sDown(0.84, 1.0, bx);
+
+    float bHair = 0.0;
+    if(bBody > 0.005){
+      float dy = p.y - browArc;
+      // 1-qavat: ichki tikroq tuklar (~65°)
+      vec2 h1 = rot(1.12) * vec2(p.x, dy);
+      float w1 = sDown(0.14, 0.48, bx);
+      bHair += smoothstep(0.40, 0.78, noise(vec2(h1.x * 21.0, h1.y * 210.0))) * w1;
+      // 2-qavat: o‘rta qiya tuklar (~32°)
+      vec2 h2 = rot(0.56) * vec2(p.x + 0.2, dy);
+      float w2 = smoothstep(0.08, 0.38, bx) * sDown(0.58, 0.88, bx);
+      bHair += smoothstep(0.40, 0.80, noise(vec2(h2.x * 23.0, h2.y * 230.0))) * w2;
+      // 3-qavat: dum qismidagi yotiq tuklar (~10°)
+      vec2 h3 = rot(0.18) * vec2(p.x + 0.4, dy);
+      float w3 = smoothstep(0.44, 0.76, bx);
+      bHair += smoothstep(0.38, 0.78, noise(vec2(h3.x * 25.0, h3.y * 250.0))) * w3;
+      bHair = clamp(bHair, 0.0, 1.0);
+    }
+    float browMask = bBody * (0.28 + 0.65 * bHair);
+    skinCol = mix(skinCol, vec3(0.045, 0.032, 0.028), clamp(browMask, 0.0, 0.90));
+
+    // Pastki qovoq ichki nam qirrasining iliq chegara chizig‘i
+    float waterLine = exp(-sq((bot - p.y - 0.004) / 0.0055)) * smoothstep(0.08, 0.24, s) * sDown(0.86, 0.99, s);
+    skinCol = mix(skinCol, vec3(0.52, 0.34, 0.32), waterLine * 0.45);
+
+    // Yuqori kipriklar — har xil uzunlikdagi egilgan va uchi ingichkalashgan tolalar
+    float lashSpanU = smoothstep(0.06, 0.22, s) * sDown(0.92, 1.01, s);
+    float leanU = mix(-0.32, 1.12, smoothstep(0.0, 0.90, s));
+    float lxU = p.x - hU * leanU - 1.15 * max(hU, 0.0) * max(hU, 0.0) * leanU;
+
+    float upperLash = 0.0;
+    if(hU > -0.002 && hU < 0.11 && lashSpanU > 0.001){
+      float id1 = floor(lxU * 155.0);
+      float loc1 = fract(lxU * 155.0) - 0.5;
+      float v1 = hash(vec2(id1, 3.7));
+      float len1 = (0.026 + 0.056 * smoothstep(0.08, 0.72, s) * (1.0 - 0.30 * smoothstep(0.82, 1.0, s))) * (0.55 + 0.65 * v1);
+      float hn1 = hU / max(len1, 1e-4);
+      float wU1 = 0.27 * sDown(0.0, 1.0, hn1);
+      float st1 = sDown(wU1 * 0.22, max(wU1, 0.025), abs(loc1 + (v1 - 0.5) * 0.22));
+      upperLash = smoothstep(0.0, 0.004, hU) * sDown(0.75, 1.0, hn1) * st1;
+
+      float id2 = floor(lxU * 212.0 + 7.3);
+      float loc2 = fract(lxU * 212.0 + 7.3) - 0.5;
+      float v2 = hash(vec2(id2, 9.1));
+      float len2 = len1 * (0.62 + 0.52 * v2);
+      float hn2 = hU / max(len2, 1e-4);
+      float wU2 = 0.21 * sDown(0.0, 1.0, hn2);
+      float st2 = sDown(wU2 * 0.20, max(wU2, 0.025), abs(loc2 + (v2 - 0.5) * 0.25));
+      upperLash = max(upperLash, smoothstep(0.0, 0.004, hU) * sDown(0.70, 1.0, hn2) * st2 * 0.76);
+      upperLash *= lashSpanU;
+    }
+
+    // Pastki kipriklar — mayinroq, qisqaroq va siyrakroq
+    float lashSpanL = smoothstep(0.24, 0.45, s) * sDown(0.88, 0.99, s);
+    float lowerLash = 0.0;
+    if(hL > 0.0 && hL < 0.042 && lashSpanL > 0.001){
+      float leanL = mix(-0.15, 0.85, s);
+      float lxL = p.x - hL * leanL;
+      float idL = floor(lxL * 140.0 + 2.1);
+      float locL = fract(lxL * 140.0 + 2.1) - 0.5;
+      float vL = hash(vec2(idL, 5.9));
+      float lenL = (0.013 + 0.018 * smoothstep(0.28, 0.75, s)) * (0.55 + 0.65 * vL);
+      float hnL = hL / max(lenL, 1e-4);
+      float wL = 0.20 * sDown(0.0, 1.0, hnL);
+      lowerLash = smoothstep(0.0, 0.004, hL) * sDown(0.72, 1.0, hnL)
+                * sDown(wL * 0.25, max(wL, 0.03), abs(locL + (vL - 0.5) * 0.22)) * lashSpanL * 0.58;
+    }
+
+    // Yuqori qovoq qirrasidagi tabiiy to‘q kiprik ildizi (tightline)
+    float lashLine = exp(-sq(hU / (0.0045 + 0.0038 * smoothstep(0.15, 0.85, s))))
+                   * smoothstep(0.04, 0.16, s) * sDown(0.95, 1.02, s);
+
+    col = mix(col, skinCol, (1.0 - inside) * wFace);
+    float allLash = clamp(max(upperLash, lowerLash) + lashLine * 0.88, 0.0, 1.0);
+    col = mix(col, vec3(0.018, 0.014, 0.014), allLash * wFace * mix(1.0, 0.65, inside));
+  }
+
+  // --- Ixtiyoriy rasm (agar IMAGE_FILE yuklangan bo‘lsa) ---
+  if(has > 0.5 && fill > 0.001 && gone < 0.999){
+    float safeAsp = max(asp, 0.1);
+    vec2 st = eye + p / vec2(photoScale, photoScale / safeAsp);
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.14), st) * (vec2(1.0) - smoothstep(vec2(0.86), vec2(1.0), st));
+    vec3 rawPh = texture2D(img, clamp(st, 0.0, 1.0)).rgb;
+    float lum = dot(rawPh, vec3(0.2126, 0.7152, 0.0722));
+    // Kino uslubida yumshoq rang-balans (o‘lik kulrang emas)
+    vec3 phCol = mix(vec3(lum), rawPh, 0.58) * edge.x * edge.y;
+    float pRevN = fbm(p * 4.2) * 0.25 + r * 0.82;
+    float pRev = smoothstep(pRevN - 0.16, pRevN + 0.16, fill * 1.25 - 0.08);
+    col = mix(col, phCol, pRev * (1.0 - gone));
+  }
+
+  // --- Yakuniy Gargantua uslubidagi qora tuynuk (atan() siz, chok-seamsiz!) ---
+  if(gone > 0.001){
+    vec2 k = rot(-0.21) * p;
+    float kr = length(k);
+    float shadow = smoothstep(Rs * 0.985, Rs * 1.015 + px, kr);
+
+    // Doppler effekti: CCW aylanishda oldingi oqim chapdan o‘ngga -> chap tomon yaqinlashadi (yorqinroq)
+    float dop = clamp(-k.x / 0.34, -1.0, 1.0);
+    float beam = mix(0.46, 1.62, 0.5 + 0.5 * dop);
+
+    // Asosiy yassi akkretsiya diski
+    vec2 kd = vec2(k.x, k.y * 5.2);
+    float dr = length(kd);
+    float drSafe = max(dr, 1e-4);
+    vec2 d1 = rot(t * 0.55 - 1.35 / (dr + 0.14)) * (kd / drSafe);
+    vec2 d2 = rot(t * 0.88 - 2.10 / (dr + 0.12)) * (kd / drSafe);
+    float gasA = 0.52 + 0.48 * fbm(d1 * 2.8 + vec2(dr * 21.0, -dr * 5.0));
+    float gasB = 0.62 + 0.48 * fbm(d2 * 4.4 + vec2(11.3, dr * 29.0));
+    float lanes = 0.72 + 0.28 * sin(dr * 92.0 + gasA * 4.4);
+    float diskGas = gasA * gasB * lanes;
+    float diskShape = smoothstep(Rs * 1.04, Rs * 1.24, dr) * sDown(0.21, 0.42, dr);
+    float innerHot = 1.0 + 0.85 * exp(-max(dr - Rs * 1.10, 0.0) / 0.055);
+    float diskVal = diskShape * diskGas * beam * innerHot * 0.76;
+    float front = sDown(-0.008, 0.008, k.y);
+
+    // Yuqori egilgan uzoq-disk arki (gravitatsion lensing)
+    float topMask = smoothstep(-0.025, 0.045, k.y);
+    vec2 kt = vec2(k.x * 0.96, k.y * 0.87);
+    float rt = length(kt);
+    vec2 tDir = rot(t * 0.45 - 1.15 / (rt + 0.16)) * (kt / max(rt, 1e-4));
+    float tGas = 0.55 + 0.45 * fbm(tDir * 3.1 + vec2(rt * 22.0, 4.1));
+    tGas *= 0.76 + 0.24 * sin(rt * 80.0 + tGas * 4.0);
+    float upperArch = smoothstep(Rs * 0.98, Rs * 1.08, rt) * sDown(Rs * 1.24, Rs * 2.08, rt)
+                    * topMask * tGas * beam * 0.96 * shadow;
+
+    // Pastki egilgan ark (ingichkaroq va xiraroq)
+    float botMask = sDown(-0.045, 0.025, k.y);
+    vec2 kb = vec2(k.x * 0.98, k.y * 1.02);
+    float rb = length(kb);
+    vec2 bDir = rot(t * 0.45 - 1.15 / (rb + 0.16)) * (kb / max(rb, 1e-4));
+    float bGas = 0.55 + 0.45 * fbm(bDir * 3.0 + vec2(rb * 24.0, 7.3));
+    float lowerArch = smoothstep(Rs * 0.99, Rs * 1.06, rb) * sDown(Rs * 1.15, Rs * 1.65, rb)
+                    * botMask * bGas * beam * 0.58 * shadow;
+
+    // Soya chetidagi o‘tkir foton halqasi
+    float pRing = exp(-sq((kr - Rs * 1.032) / (Rs * 0.032 + 0.001))) * (0.95 + 0.55 * beam) * shadow;
+    float pGlow = exp(-max(kr - Rs, 0.0) / (Rs * 0.24)) * shadow * 0.22 * beam;
+
+    float bhIntensity = upperArch + lowerArch + pRing + pGlow + diskVal * mix(shadow, 1.0, front);
+    vec3 bhCol = bhColor(bhIntensity, dop);
+
+    col = mix(col, col * shadow + bhCol, gone);
+  }
+
+  // Kirish/chiqish, ACES kino rang-tonemapping, vinyetka va yengil antishum dither
+  col *= ease(0.0, 1.2, t) * sDown(39.0, 42.0, t);
+  col = aces(col);
+  col *= 1.0 - 0.34 * dot(uv, uv);
+  col += (hash(gl_FragCoord.xy + fract(t)) - 0.5) * 0.008;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
 
 const c = document.getElementById('c');
-const gl = c.getContext('webgl');
-const prog = gl.createProgram();
-[[gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}'],
- [gl.FRAGMENT_SHADER, FRAG]].forEach(([type, src]) => {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, src);
-  gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
-  gl.attachShader(prog, s);
-});
-gl.linkProgram(prog);
-gl.useProgram(prog);
-gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
-gl.enableVertexAttribArray(0);
-gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-const U = n => gl.getUniformLocation(prog, n);
-const uRes = U('res'), uT = U('t');
-gl.uniform2f(U('eye'), EYE_X, 1 - EYE_Y);
+const gl = c.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' })
+        || c.getContext('experimental-webgl');
 
-const img = new Image();
-img.onload = () => {
-  try {
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    const k = Math.min(1, 2048 / Math.max(img.width, img.height));
-    const s = document.createElement('canvas');
-    s.width = img.width * k; s.height = img.height * k;
-    s.getContext('2d').drawImage(img, 0, 0, s.width, s.height);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, s);
+if (!gl) {
+  c.style.display = 'none';
+  document.getElementById('fallback').style.display = 'flex';
+} else {
+  const prog = gl.createProgram();
+  let ok = true;
+  [[gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.0,1.0);}'],
+   [gl.FRAGMENT_SHADER, FRAG]].forEach(([type, src]) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      ok = false;
+    }
+    gl.attachShader(prog, s);
+  });
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog));
+    ok = false;
+  }
+
+  if (ok) {
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    const U = n => gl.getUniformLocation(prog, n);
+    const uRes = U('res'), uT = U('t'), uHas = U('has'), uAsp = U('asp');
+    gl.uniform2f(U('eye'), EYE_X, 1.0 - EYE_Y);
+    gl.uniform1f(U('photoScale'), PHOTO_SCALE);
+    gl.uniform1f(uHas, 0.0);
+    gl.uniform1f(uAsp, 1.0);
+    gl.uniform1i(U('img'), 0);
+
+    // Tekstura ulanmaguncha WebGL ogohlantirish bermasligi uchun 1x1 bo‘sh tekstura
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0]));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.uniform1f(U('has'), 1);
-    gl.uniform1f(U('asp'), img.width / img.height);
-  } catch (e) { console.warn('Rasm faqat server (GitHub Pages) orqali ochiladi'); }
-};
-if (IMAGE_FILE) img.src = IMAGE_FILE;
 
-function resize() {
-  const d = Math.min(devicePixelRatio || 1, 1.5);
-  c.width = innerWidth * d; c.height = innerHeight * d;
-  gl.viewport(0, 0, c.width, c.height);
-  gl.uniform2f(uRes, c.width, c.height);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const k = Math.min(1, 2048 / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * k));
+        const h = Math.max(1, Math.round(img.height * k));
+        const s = document.createElement('canvas');
+        s.width = w; s.height = h;
+        s.getContext('2d').drawImage(img, 0, 0, w, h);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, s);
+        gl.uniform1f(uAsp, img.width / img.height);
+        gl.uniform1f(uHas, 1.0);
+      } catch (e) {
+        console.warn('Rasm faqat server (masalan, GitHub Pages) orqali yuklanadi.');
+      }
+    };
+    img.onerror = () => {};
+    if (IMAGE_FILE) img.src = IMAGE_FILE;
+
+    function resize() {
+      const d = Math.min(window.devicePixelRatio || 1, 1.5);
+      c.width = Math.max(1, Math.round(window.innerWidth * d));
+      c.height = Math.max(1, Math.round(window.innerHeight * d));
+      gl.viewport(0, 0, c.width, c.height);
+      gl.uniform2f(uRes, c.width, c.height);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let time = ((parseFloat(location.hash.slice(1)) || 0) % LOOP + LOOP) % LOOP;
+    let last = null, paused = false;
+
+    c.addEventListener('click', () => { paused = !paused; });
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space') { e.preventDefault(); paused = !paused; }
+      else if (e.code === 'ArrowRight') { time = (time + 3) % LOOP; }
+      else if (e.code === 'ArrowLeft') { time = (time - 3 + LOOP) % LOOP; }
+      else if (e.key === 'r' || e.key === 'R') { time = 0; }
+    });
+
+    requestAnimationFrame(function frame(now) {
+      if (last !== null && !paused) {
+        time = (time + Math.min(now - last, 100) / 1000) % LOOP;
+      }
+      last = now;
+      gl.uniform1f(uT, time);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      requestAnimationFrame(frame);
+    });
+  }
 }
-addEventListener('resize', resize);
-resize();
-
-let time = parseFloat(location.hash.slice(1)) || 0, last = null, paused = false;
-c.addEventListener('click', () => paused = !paused);   // bosilsa to‘xtaydi
-requestAnimationFrame(function frame(now) {
-  if (last !== null && !paused) time = (time + Math.min(now - last, 100) / 1000) % 48;
-  last = now;
-  gl.uniform1f(uT, time);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  requestAnimationFrame(frame);
-});
 </script>
 </body>
 </html>
