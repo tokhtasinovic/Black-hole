@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Ink Eye to Black Hole — Procedural Shader & Code Ticker</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0a0a0c;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-family: 'SF Mono', 'JetBrains Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    touch-action: manipulation;
+  }
+
+  /* 9:16 vertical stage matching the reference video */
+  #stage {
+    position: relative;
+    height: 100vh;
+    height: 100dvh;
+    aspect-ratio: 9 / 16;
+    max-width: 100vw;
+    max-height: 100dvh;
+    background: #ffffff;
+    overflow: hidden;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+    cursor: pointer;
+  }
+
+  @media (max-aspect-ratio: 9/16) {
+    #stage {
+      width: 100vw;
+      height: auto;
+      aspect-ratio: 9 / 16;
+    }
+  }
+
+  /* Top 76% visual art area */
+  #artWrap {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 76.5%;
+    overflow: hidden;
+    background: #ffffff;
+  }
+
+  #glCanvas, #inkCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Subtle blending feather at the seam between art and code */
+  #seamFade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 12%;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* Bottom 23.5% code ticker panel */
+  #codePanel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 23.5%;
+    overflow: hidden;
+    background: #ffffff;
+    z-index: 5;
+  }
+
+  #codeWipe {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  #codeViewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 100%);
+  }
+
+  #codeTrack {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    will-change: transform;
+    padding-left: 4.5%;
+    padding-right: 4%;
+  }
+
+  .code-line {
+    display: flex;
+    align-items: baseline;
+    white-space: pre;
+    font-size: var(--code-fs, 12.5px);
+    line-height: var(--code-lh, 18.5px);
+    height: var(--code-lh, 18.5px);
+    letter-spacing: -0.01em;
+  }
+
+  .ln {
+    display: inline-block;
+    width: 3.1ch;
+    margin-right: 1.6ch;
+    text-align: right;
+    flex-shrink: 0;
+    color: var(--ln-color, #9c9c9c);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tx {
+    color: var(--tx-color, #181818);
+  }
+
+  /* Minimal hover/paused-only HUD scrubber (invisible during normal playback) */
+  #hud {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 10px 14px 8px;
+    z-index: 20;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+    background: linear-gradient(to top, rgba(0,0,0,0.48), transparent);
+  }
+
+  #stage:hover #hud,
+  #stage.paused #hud {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  #hudRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #fff;
+    font-size: 11px;
+  }
+
+  #playBtn {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.45);
+    background: rgba(0,0,0,0.5);
+    color: #fff;
+    font-size: 10px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  #scrub {
+    flex: 1;
+    height: 3px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: rgba(255,255,255,0.3);
+    border-radius: 99px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  #scrub::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #fff;
+    cursor: pointer;
+  }
+
+  #timeLbl {
+    min-width: 70px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.7);
+  }
+</style>
+</head>
+<body>
+  <div id="stage" title="Click or press Space to Pause/Play · Press R to Restart">
+    <div id="artWrap">
+      <canvas id="glCanvas"></canvas>
+      <canvas id="inkCanvas"></canvas>
+      <div id="seamFade"></div>
+    </div>
+
+    <div id="codePanel">
+      <div id="codeWipe"></div>
+      <div id="codeViewport">
+        <div id="codeTrack"></div>
+      </div>
+    </div>
+
+    <div id="hud">
+      <div id="hudRow">
+        <button id="playBtn" type="button" aria-label="Play or Pause">&#10074;&#10074;</button>
+        <input id="scrub" type="range" min="0" max="22" step="0.02" value="0" />
+        <span id="timeLbl">00:00 / 00:22</span>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. TIMELINE CONSTANTS & MATH HELPERS
+  // =========================================================================
+  // ▼▼▼ RASMINGIZ: fayl nomini qo'shtirnoq ichiga yozing, masalan 'rasm.jpg' ▼▼▼
+  const IMAGE_FILE = '';
+  // Kamera yaqinlashadigan nuqta (ko'z): 0.5, 0.5 = rasm o'rtasi
+  const EYE_X = 0.5, EYE_Y = 0.5;
+
+  const DURATION = 22.0; // exact video loop length in seconds
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const easeInOutCubic = t => {
+    t = clamp(t, 0, 1);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const easeOutCubic = t => {
+    t = clamp(t, 0, 1);
+    return 1 - Math.pow(1 - t, 3);
+  };
+  const easeInCubic = t => {
+    t = clamp(t, 0, 1);
+    return t * t * t;
+  };
+
+  // Deterministic PRNG (Mulberry32) so every frame & loop is reproducible
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Smooth value noise for organic ink modulation
+  function hash1(n) {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+  }
+  function vnoise1(x) {
+    const i = Math.floor(x);
+    const f = x - i;
+    const u = f * f * (3 - 2 * f);
+    return lerp(hash1(i), hash1(i + 1), u);
+  }
+
+  // =========================================================================
+  // 2. EXACT SCROLLING CODE LINES (transcribed from video lines 101–280)
+  // =========================================================================
+  const CODE_BLOCKS = [
+    ['paper',   'origin',  'light',  'grain',    'tone',    'expose'],
+    ['dust',    'paper',   'point',  'weight',   'drift',   'scatter'],
+    ['grain',   'dust',    'angle',  'offset',   'scale',   'trace'],
+    ['trace',   'grain',   'depth',  'falloff',  'bias',    'rotate'],
+    ['thread',  'trace',   'spread', 'speed',    'gain',    'shade'],
+    ['stroke',  'thread',  'radius', 'phase',    'density', 'draw'],
+    ['drift',   'stroke',  'width',  'weight',   'curl',    'warp'],
+    ['fold',    'drift',   'angle',  'offset',   'scale',   'project'],
+    ['current', 'fold',    'depth',  'flow',     'bias',    'advect'],
+    ['ink',     'current', 'spread', 'speed',    'grain',   'stain'],
+    ['gravity', 'ink',     'mass',   'distance', 'pull',    'bend'],
+    ['pupil',   'gravity', 'width',  'shadow',   'depth',   'focus'],
+    ['iris',    'pupil',   'angle',  'radius',   'spin',    'orbit'],
+    ['shadow',  'iris',    'depth',  'falloff',  'bias',    'shade'],
+    ['eclipse', 'shadow',  'spread', 'speed',    'gain',    'bend'],
+    ['disc',    'eclipse', 'radius', 'phase',    'density', 'shear'],
+    ['plasma',  'disc',    'heat',   'pressure', 'glow',    'emit'],
+    ['light',   'plasma',  'angle',  'offset',   'scale',   'refract'],
+    ['core',    'light',   'depth',  'falloff',  'bias',    'collapse'],
+    ['halo',    'core',    'spread', 'speed',    'gain',    'radiate'],
+  ];
+
+  const codeLines = [];
+  let lineNum = 101;
+  for (const [name, prev, v1, v2, v3, fn] of CODE_BLOCKS) {
+    codeLines.push([lineNum++, `const ${name} = compose(${prev}, (p, t) => {`]);
+    codeLines.push([lineNum++, `  const ${v1} = sample(p, t);`]);
+    codeLines.push([lineNum++, `  const ${v2} = field.${name}(p.xy);`]);
+    codeLines.push([lineNum++, `  const ${v3} = mix(${v1}, ${v2}, t);`]);
+    codeLines.push([lineNum++, `  return ${fn}(p, {`]);
+    codeLines.push([lineNum++, `    ${v1}, ${v2}, ${v3}`]);
+    codeLines.push([lineNum++, `  });`]);
+    codeLines.push([lineNum++, `});`]);
+    codeLines.push([lineNum++, ``]);
+  }
+  const TOTAL_LINES = codeLines.length; // 180 lines (101..280)
+
+  const codeTrack = document.getElementById('codeTrack');
+  const codePanel = document.getElementById('codePanel');
+  const codeWipe = document.getElementById('codeWipe');
+  const seamFade = document.getElementById('seamFade');
+  const stage = document.getElementById('stage');
+  const artWrap = document.getElementById('artWrap');
+
+  // Build 2 copies of the 180 lines for seamless infinite wrap
+  {
+    const frag = document.createDocumentFragment();
+    for (let rep = 0; rep < 2; rep++) {
+      for (let i = 0; i < TOTAL_LINES; i++) {
+        const [ln, text] = codeLines[i];
+        const row = document.createElement('div');
+        row.className = 'code-line';
+        const sLn = document.createElement('span');
+        sLn.className = 'ln';
+        sLn.textContent = String(ln);
+        const sTx = document.createElement('span');
+        sTx.className = 'tx';
+        sTx.textContent = text;
+        row.appendChild(sLn);
+        row.appendChild(sTx);
+        frag.appendChild(row);
+      }
+    }
+    codeTrack.appendChild(frag);
+  }
+
+  let codeLineHeight = 18.5;
+
+  function updateCodeMetrics() {
+    const w = stage.clientWidth || 360;
+    const h = codePanel.clientHeight || 160;
+    const fs = clamp(w * 0.0325, 8.5, 22);
+    const lh = h / 11.4; // ~11 visible lines just like video
+    codeLineHeight = lh;
+    codePanel.style.setProperty('--code-fs', `${fs.toFixed(2)}px`);
+    codePanel.style.setProperty('--code-lh', `${lh.toFixed(2)}px`);
+  }
+
+  function updateCodeTicker(t) {
+    // At t=0 video shows line ~105 at top; at t=21.0 line ~275..105 wraps around
+    // Start offset = 4 lines (so line 105 enters near top fade) + 180 lines per 22s loop
+    const scrollLines = (4.0 + (t / DURATION) * TOTAL_LINES) % TOTAL_LINES;
+    const yPx = -scrollLines * codeLineHeight;
+    codeTrack.style.transform = `translate3d(0, ${yPx.toFixed(2)}px, 0)`;
+
+    // Smooth light -> dark wipe around t=11.75..12.45 (bottom-to-top wipe matching frame 00:12.0!)
+    // And dark -> light dissolve at t=21.15..21.95 (matching frame 00:21.5!)
+    let darkMix = 0;
+    if (t >= 11.75 && t <= 12.45) {
+      const p = smoothstep(11.75, 12.45, t);
+      const stopDark = lerp(-15, 115, p);
+      const stopMid = stopDark + 28;
+      codePanel.style.background = '#ffffff';
+      codeWipe.style.background = `linear-gradient(to top, #080808 ${stopDark.toFixed(1)}%, #080808 ${Math.max(0, stopDark).toFixed(1)}%, rgba(8,8,8,0) ${stopMid.toFixed(1)}%)`;
+      darkMix = p;
+    } else if (t > 12.45 && t < 21.15) {
+      codePanel.style.background = '#080808';
+      codeWipe.style.background = 'none';
+      darkMix = 1;
+    } else if (t >= 21.15) {
+      const p = smoothstep(21.15, 21.95, t); // 0=dark, 1=white
+      const inv = 1 - p;
+      const g = Math.round(lerp(8, 255, p));
+      codePanel.style.background = `rgb(${g},${g},${g})`;
+      codeWipe.style.background = 'none';
+      darkMix = inv;
+    } else {
+      codePanel.style.background = '#ffffff';
+      codeWipe.style.background = 'none';
+      darkMix = 0;
+    }
+
+    const txG = Math.round(lerp(24, 232, darkMix));
+    const lnG = Math.round(lerp(160, 108, darkMix));
+    codePanel.style.setProperty('--tx-color', `rgb(${txG},${txG},${txG})`);
+    codePanel.style.setProperty('--ln-color', `rgb(${lnG},${lnG},${lnG})`);
+
+    // Seam feather between art region and code region
+    if (t < 10.6) {
+      seamFade.style.background = 'linear-gradient(to bottom, rgba(255,255,255,0) 0%, #ffffff 100%)';
+    } else if (t < 12.45) {
+      const p = smoothstep(10.6, 12.45, t);
+      const c = Math.round(lerp(255, 16, p));
+      seamFade.style.background = `linear-gradient(to bottom, rgba(${c},${c},${c},0) 0%, rgba(${c},${c},${c},${lerp(0.85, 0.92, p).toFixed(2)}) 100%)`;
+    } else if (t < 21.15) {
+      seamFade.style.background = 'linear-gradient(to bottom, rgba(8,8,8,0) 0%, rgba(8,8,8,0.88) 100%)';
+    } else {
+      const p = smoothstep(21.15, 21.95, t);
+      const c = Math.round(lerp(8, 255, p));
+      seamFade.style.background = `linear-gradient(to bottom, rgba(${c},${c},${c},0) 0%, rgba(${c},${c},${c},0.92) 100%)`;
+    }
+  }
+
+  // =========================================================================
+  // 3. WEBGL SHADER — NEBULA MORPH & MONOCHROME GARGANTUA BLACK HOLE
+  // =========================================================================
+  const glCanvas = document.getElementById('glCanvas');
+  const inkCanvas = document.getElementById('inkCanvas');
+  const ctx = inkCanvas.getContext('2d');
+
+  const gl = glCanvas.getContext('webgl', {
+    antialias: true,
+    alpha: false,
+    preserveDrawingBuffer: false
+  }) || glCanvas.getContext('experimental-webgl');
+
+  const VERT_SRC = `
+    attribute vec2 aPos;
+    void main() {
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const FRAG_SRC = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+
+    uniform vec2 uRes;
+    uniform float uTime;
+
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    mat2 rot2(float a) {
+      float c = cos(a);
+      float s = sin(a);
+      return mat2(c, -s, s, c);
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float amp = 0.52;
+      mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+      for (int i = 0; i < 6; i++) {
+        v += amp * noise(p);
+        p = m * p * 2.03 + vec2(13.1, 7.7);
+        amp *= 0.5;
+      }
+      return v;
+    }
+
+    float fbmRidge(vec2 p) {
+      float v = 0.0;
+      float amp = 0.55;
+      mat2 m = mat2(0.82, -0.57, 0.57, 0.82);
+      for (int i = 0; i < 5; i++) {
+        float n = 1.0 - abs(noise(p) * 2.0 - 1.0);
+        v += amp * n * n;
+        p = m * p * 2.11 + vec2(5.2, 9.4);
+        amp *= 0.5;
+      }
+      return v;
+    }
+
+    float starLayer(vec2 uv, float scale, float thresh) {
+      vec2 gv = fract(uv * scale) - 0.5;
+      vec2 id = floor(uv * scale);
+      float h = hash21(id);
+      float h2 = hash21(id + 31.7);
+      vec2 offset = (vec2(h, h2) - 0.5) * 0.72;
+      float d = length(gv - offset);
+      float size = mix(0.025, 0.075, h2);
+      float twinkle = 0.72 + 0.28 * sin(uTime * (1.8 + h * 3.0) + h * 40.0);
+      float s = smoothstep(size, 0.0, d) * step(thresh, h) * twinkle;
+      return s * (0.45 + 0.85 * (h * h));
+    }
+
+    float sstep(float a, float b, float x) {
+      float k = clamp((x - a) / (b - a), 0.0, 1.0);
+      return k * k * (3.0 - 2.0 * k);
+    }
+
+    void main() {
+      float t = uTime;
+
+      // Pure white stage from t=0 to t=9.2s (Canvas 2D renders ink particles & eye)
+      if (t < 9.2) {
+        gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
+        return;
+      }
+
+      // Aspect-normalized coords: x in [-0.5, +0.5], y roughly [-0.67, +0.67]
+      vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+
+      // ---------------------------------------------------------------------
+      // A. Background ink mist clouds rising around the eye (t = 9.2..12.6s)
+      // ---------------------------------------------------------------------
+      float mistIn = sstep(9.2, 11.4, t);
+      float darkPhase = sstep(11.65, 13.0, t);
+
+      vec2 cloudP = uv * 2.2 + vec2(-t * 0.05, t * 0.04);
+      float warp = fbm(cloudP * 0.9 + 1.7);
+      float mistyCloud = fbm(cloudP * 1.4 + warp * 1.3);
+      float eyeDist = length(uv);
+      float mistMask = sstep(0.14, 0.55, eyeDist);
+      float lightMist = 1.0 - mistIn * (0.24 * mistMask * mistyCloud + 0.12 * warp);
+
+      // ---------------------------------------------------------------------
+      // B. Gargantua black hole scene (t = 10.6..21.5s)
+      // ---------------------------------------------------------------------
+      // Continuous orbital angle matching video frames:
+      // 12.2s -> / (-0.65 rad)
+      // 13.0s -> steep / (-0.18 rad)
+      // 14.0s -> nearly vertical slightly \ (+0.08 rad)
+      // 16.0s -> \ (+0.30 rad)
+      // 18.0s -> \ (+0.48 rad)
+      // 20.0s -> \ (+0.68 rad)
+      // 20.5s -> \ (+0.76 rad)
+      float bhFade = sstep(10.85, 12.15, t);
+      float pRot = 0.0;
+      if (t < 13.2) {
+        pRot = mix(-0.72, -0.06, sstep(11.2, 13.2, t));
+      } else if (t < 20.6) {
+        pRot = mix(-0.06, 0.74, (t - 13.2) / (20.6 - 13.2));
+      } else {
+        pRot = 0.74 + (t - 20.6) * 0.16;
+      }
+
+      // Smooth camera zoom out right around 19.6..21.0s
+      float zoomOut = 1.0 + 1.85 * pow(max(sstep(19.4, 20.75, t), 0.0001), 1.65);
+      float singMix = sstep(20.55, 21.05, t); // collapse into white singularity core
+
+      // Slight horizontal framing offset matching frame 00:14 (black hole slightly right of disk)
+      vec2 bhCenter = vec2(mix(0.0, 0.065, sstep(12.2, 14.0, t) * (1.0 - sstep(19.2, 20.5, t))),
+                           mix(0.0, 0.03, sstep(13.0, 16.0, t) * (1.0 - sstep(19.2, 20.5, t))));
+
+      vec2 p = (uv - bhCenter) * zoomOut;
+      vec2 lp = rot2(-pRot) * p; // lp.x: perpendicular to disk edge; lp.y: along disk
+
+      // Black hole event horizon radius
+      float rHorizon = mix(0.132, 0.148, sstep(11.5, 15.0, t));
+      rHorizon = mix(rHorizon, 0.115, sstep(18.5, 20.4, t));
+      rHorizon *= (1.0 - 0.96 * singMix);
+
+      // Slight shift of shadow behind the disk plane
+      float bhShiftX = mix(0.0, 0.032, sstep(12.5, 14.5, t) * (1.0 - singMix));
+      vec2 hp = lp - vec2(bhShiftX, 0.0);
+      float r = length(hp);
+      float ang = atan(hp.y, hp.x);
+
+      // Gravitational lensing distortion of background coords
+      float lensPull = (rHorizon * rHorizon * 1.45) / (r * r + 0.012);
+      vec2 lensedP = hp * (1.0 + lensPull * 0.42);
+      vec2 lensedUV = rot2(pRot) * lensedP;
+
+      // Deep nebula background on space side
+      vec2 nebP = lensedUV * 2.55 + vec2(0.0, -t * 0.032);
+      float nWarp = fbm(nebP * 1.15 + vec2(t * 0.02, -t * 0.018));
+      float neb1 = fbmRidge(nebP * 1.65 + nWarp * 1.75);
+      float neb2 = fbm(nebP * 2.8 - nWarp * 1.2 + vec2(4.2, -1.7));
+      // Nebulae brighter near mid-right behind the black hole, fading to crisp starfield far out
+      float nebFade = exp(-max(lp.x - 0.15, 0.0) * 1.6) * (0.45 + 0.55 * exp(-lp.y * lp.y * 1.3));
+      float nebula = clamp(neb1 * neb2 * 1.45 * (0.28 + 0.95 * nebFade), 0.0, 1.0);
+      float spaceTone = mix(0.025, 0.56, nebula * (1.0 - 0.45 * sstep(19.6, 21.0, t)));
+
+      // Crisp multi-scale starfield behind nebula
+      float stars = 0.0;
+      vec2 stUV = lensedUV + vec2(0.01 * t, 0.005 * t);
+      stars += starLayer(stUV, 26.0, 0.968) * 0.95;
+      stars += starLayer(stUV + vec2(0.31, 0.77), 44.0, 0.975) * 0.78;
+      stars += starLayer(stUV + vec2(0.83, 0.19), 72.0, 0.983) * 0.55;
+      spaceTone = max(spaceTone, stars * (0.45 + 0.55 * sstep(13.5, 20.4, t)));
+
+      // Swirling fibrous vortex halo wrapping directly around the event horizon
+      // Seamless visual continuation of the eye's radial iris fibers!
+      float swirlSpeed = t * 0.36;
+      float swirlAngle = ang - 3.6 / (r + 0.18) + swirlSpeed * 0.45;
+      vec2 vCoord = vec2(log(max(r, 0.015)) * 6.5 - t * 0.25, swirlAngle * 4.5);
+      float vortexTex = fbmRidge(vCoord * vec2(1.0, 1.55) + vec2(0.0, nWarp * 1.3));
+      float irisStreak = fbm(vec2(sin(swirlAngle) * 11.0, cos(swirlAngle) * 11.0) + r * 8.0 - t * 0.2);
+      float vortexMix = mix(irisStreak, vortexTex, sstep(11.4, 13.8, t));
+
+      float haloWidth = mix(0.24, 0.20, sstep(13.5, 19.5, t));
+      float haloEnv = exp(-pow(max(r - rHorizon - 0.008, 0.0001) / haloWidth, 1.15));
+      float haloRing = sstep(rHorizon - 0.01, rHorizon + 0.025, r) * haloEnv;
+
+      // Subtle bright top/bottom gravitational lensing arcs (classic Gargantua double wing)
+      float wingBoost = 0.35 + 0.85 * pow(max(abs(sin(ang)), 0.0001), 1.6);
+      float lensedArc = exp(-abs(r - rHorizon * 1.07) * 28.0) * (0.35 + 0.85 * wingBoost);
+      float photonRing = exp(-abs(r - rHorizon - 0.003) * 155.0) * (1.0 - 0.7 * singMix);
+
+      float vortexGlow = haloRing * (0.18 + 1.05 * vortexMix) * (0.65 + 0.45 * wingBoost);
+      vortexGlow += lensedArc * (0.48 + 0.55 * vortexTex);
+      vortexGlow += photonRing * 1.35;
+
+      // Soft outer corona glow
+      float corona = exp(-max(r - rHorizon, 0.0) * 8.5) * 0.32;
+
+      float col = spaceTone + vortexGlow * 0.82 + corona;
+
+      // ---------------------------------------------------------------------
+      // C. Massive foreground tilted accretion disk plane (left side)
+      // ---------------------------------------------------------------------
+      // Slightly curved cosmic horizon edge (bows gently outward near center)
+      float edgeCurve = -0.105 - 0.145 * lp.y * lp.y / (1.0 + 0.45 * abs(lp.y));
+      // Smoothly sweeps to thinner crisp arc during the 20.5..21.0s zoom-out
+      float diskThickMask = 1.0 - singMix;
+      float edgeDist = lp.x - edgeCurve;
+
+      // High-contrast fibrous rocky/plasma strata elongated along lp.y
+      float flowY = lp.y * 5.2 - t * 0.42;
+      vec2 diskCoord = vec2(edgeDist * 28.0, flowY);
+      float dWarp = fbm(vec2(edgeDist * 11.0, lp.y * 2.2 - t * 0.15));
+      float strataFine = fbmRidge(diskCoord * vec2(1.9, 0.75) + vec2(dWarp * 2.1, dWarp * 0.9));
+      float strataBroad = fbm(vec2(edgeDist * 9.5 + dWarp * 1.1, lp.y * 1.7 - t * 0.12));
+      float diskGrain = noise(vec2(edgeDist * 95.0, lp.y * 14.0 - t * 0.6));
+
+      float diskLum = 0.06 + 0.68 * strataFine * (0.55 + 0.65 * strataBroad) + 0.18 * diskGrain;
+      // Intense glowing inner lip facing the black hole
+      float innerLip = exp(-max(-edgeDist, 0.0) * 14.0) * (0.55 + 0.6 * strataFine);
+      diskLum += innerLip * 0.92;
+      // Gently darken far outer edge of disk on left side
+      diskLum *= sstep(-1.15, -0.12, edgeDist) * 0.92 + 0.12;
+      // Slightly thinner/sharper horizontal wing near black hole at 20.5s
+      float wingPinch = mix(1.0, exp(-abs(edgeDist) * 4.5), sstep(19.2, 20.7, t));
+      diskLum = mix(col, clamp(diskLum * wingPinch + 0.18 * exp(-abs(edgeDist) * 18.0), 0.0, 1.0), 1.0);
+
+      // Sharp glowing boundary line right along the horizon edge
+      float horizonLine = exp(-abs(edgeDist) * mix(48.0, 130.0, singMix)) * (0.55 + 0.6 * dWarp);
+
+      // Mask disk plane in front of space/black hole (left side lp.x < edgeCurve)
+      float diskMask = sstep(0.018, -0.015, edgeDist) * diskThickMask;
+      // Subtle atmospheric softening when transitioning from misty eye at 11.5..12.8s
+      diskMask *= sstep(11.3, 12.6, t);
+
+      // Dark event horizon shadow sphere (sits right behind inner disk lip)
+      float shadowMask = sstep(rHorizon + 0.008, rHorizon - 0.006, r) * (1.0 - singMix);
+      col = mix(col, 0.012, shadowMask);
+
+      // Composite massive disk sweeping cleanly across the front-left of the black hole
+      col = mix(col, diskLum, diskMask * mix(0.88, 0.98, sstep(12.2, 13.8, t)));
+      col += horizonLine * mix(0.45, 0.85, sstep(12.0, 19.5, t)) * (1.0 - singMix * 0.55);
+
+      // Extra razor-bright grazing crescent around the black hole shadow right at disk lip
+      float innerRim = exp(-abs(r - rHorizon) * 85.0) * sstep(-0.18, 0.12, lp.x) * (1.0 - singMix);
+      col += innerRim * 0.95;
+
+      // ---------------------------------------------------------------------
+      // D. Final singularity star & curved orbital ring (t = 20.5..21.4s)
+      // ---------------------------------------------------------------------
+      if (singMix > 0.001) {
+        // Sleek diagonal orbital arc slicing through bright white center star
+        vec2 ap = rot2(-0.82) * uv;
+        float arcY = ap.y - 0.22 * ap.x * ap.x + 0.01;
+        float arcLine = exp(-abs(arcY) * 145.0) * (0.45 + 0.35 * exp(-abs(ap.x) * 1.4));
+        float starD = length(uv);
+        float coreFlare = exp(-starD * 22.0) * 1.45 + exp(-starD * 6.5) * 0.42;
+        float deepSky = 0.05 + stars * 0.92 + fbm(uv * 3.5 + t * 0.05) * 0.09;
+        float singScene = deepSky + arcLine * 0.65 + coreFlare;
+        col = mix(col, singScene, singMix);
+      }
+
+      // ---------------------------------------------------------------------
+      // E. Smooth grayscale tone transitions (white -> mist -> dark cosmos -> white)
+      // ---------------------------------------------------------------------
+      // Before t=12.6s, blend from high-key ink-on-paper greyscale into stark black space
+      float earlyInkBlackHole = 1.0 - sstep(0.0, 0.85, col);
+      // Invert brightness during early misty eye-to-hole morph (10.8..12.5s)
+      float earlyVortex = mix(lightMist, 0.20 + 0.78 * earlyInkBlackHole, 0.72 * mistMask);
+      // Soft swirl ring emerging right over the eye iris around 11.4..12.4s
+      float earlyTone = mix(lightMist, earlyVortex, bhFade);
+      float finalGray = mix(earlyTone, pow(clamp(col, 0.0, 1.0), 1.75) * 0.94, darkPhase);
+
+      // Luminous misty white fade-out back to t=0 white paper (21.15..22.0s)
+      float endWash = sstep(21.10, 21.85, t);
+      float whiteStars = stars * 0.5 * (1.0 - sstep(21.45, 21.95, t));
+      float mistFadeCol = clamp(mix(finalGray, 0.86 + 0.14 * sstep(21.45, 22.0, t), endWash) + whiteStars, 0.0, 1.0);
+      mistFadeCol = mix(mistFadeCol, 1.0, sstep(21.75, 22.0, t));
+
+      // Subtle monochrome film grain
+      float grain = (hash21(gl_FragCoord.xy + fract(t * 37.3) * 100.0) - 0.5) * 0.022;
+      float gOut = clamp(mistFadeCol + grain * (1.0 - sstep(21.75, 22.0, t)), 0.0, 1.0);
+
+      gl_FragColor = vec4(vec3(gOut), 1.0);
+    }
+  `;
+
+  let program = null;
+  let uResLoc = null;
+  let uTimeLoc = null;
+
+  function compileShader(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.warn('Shader error:', gl.getShaderInfoLog(sh));
+      gl.deleteShader(sh);
+      return null;
+    }
+    return sh;
+  }
+
+  if (gl) {
+    const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+    const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (vs && fs) {
+      program = gl.createProgram();
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.linkProgram(program);
+      if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        gl.useProgram(program);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(program, 'aPos');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        uResLoc = gl.getUniformLocation(program, 'uRes');
+        uTimeLoc = gl.getUniformLocation(program, 'uTime');
+      } else {
+        console.warn('Program link error:', gl.getProgramInfoLog(program));
+        program = null;
+      }
+    }
+  }
+
+  // Fallback Canvas 2D black hole (in case WebGL is unavailable)
+  function drawBlackHoleFallback(W, H, t) {
+    const dark = smoothstep(11.6, 12.6, t) * (1 - smoothstep(21.15, 21.95, t));
+    const bg = Math.round(lerp(255, 14, dark));
+    ctx.fillStyle = `rgb(${bg},${bg},${bg})`;
+    ctx.fillRect(0, 0, W, H);
+    if (dark < 0.05) return;
+
+    ctx.save();
+    ctx.translate(W * 0.52, H * 0.5);
+    const rot = lerp(-0.6, 0.72, clamp((t - 12) / 8.5, 0, 1));
+    ctx.rotate(rot);
+    const r = Math.min(W, H) * 0.16 * (1 - smoothstep(19.8, 21.0, t) * 0.85);
+    const g = ctx.createRadialGradient(0, 0, r * 0.85, 0, 0, r * 3.1);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.25, 'rgba(180,180,180,0.45)');
+    g.addColorStop(1, 'rgba(14,14,14,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 3.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#050505';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    const gradDisk = ctx.createLinearGradient(-W * 0.5, 0, 0, 0);
+    gradDisk.addColorStop(0, 'rgba(30,30,30,0.85)');
+    gradDisk.addColorStop(0.85, 'rgba(170,170,170,0.9)');
+    gradDisk.addColorStop(1, 'rgba(255,255,255,0.95)');
+    ctx.fillStyle = gradDisk;
+    ctx.fillRect(-W * 0.5, -H * 0.7, W * 0.36, H * 1.4);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 4. PRECOMPUTED PROCEDURAL GEOMETRY FOR DUST, INK "D" ARCS, & EYE
+  // =========================================================================
+  const rand = mulberry32(20260409);
+
+  // 3,200 dust / stipple particles (t=0..1.5s & edge dust throughout)
+  const DUST_COUNT = 3200;
+  const dustParticles = new Array(DUST_COUNT);
+  for (let i = 0; i < DUST_COUNT; i++) {
+    // Gaussian-like vertical concentration along spine
+    const u1 = rand(), u2 = rand();
+    const gauss = Math.sqrt(-2.0 * Math.log(Math.max(u1, 1e-4))) * Math.cos(2 * Math.PI * u2);
+    const sx = (rand() - 0.5) * 1.05;
+    const sy = (rand() - 0.5) * 1.05;
+    const ly = clamp(gauss * 0.24, -0.49, 0.49);
+    // Wider horizontal scatter near waist, tapering smoothly to fine needle at top/bottom
+    const spread = 0.014 + 0.048 * Math.exp(-ly * ly * 16.0);
+    const lx = gauss * spread * 0.42 + (rand() - 0.5) * spread * 0.9;
+    dustParticles[i] = {
+      sx, sy, lx, ly,
+      r: 0.001 + Math.pow(rand(), 2.2) * 0.0029,
+      a: 0.22 + rand() * 0.72,
+      delay: rand() * 0.32,
+      jitter: (rand() - 0.5) * 0.012
+    };
+  }
+
+  // 210 organic charcoal wireframe / ink arcs for the "D" bow (t=1.2..7.8s)
+  const ARC_COUNT = 210;
+  const bowArcs = new Array(ARC_COUNT);
+  for (let i = 0; i < ARC_COUNT; i++) {
+    const isWire = i < 48; // first 48 arcs appear sharply at t=1.5..2.5s (frame 00:02!)
+    const side = (i % 7 === 0) ? -1 : 1; // mostly bow right like 'D', delicate left arcs too
+    const radX = side > 0
+      ? (isWire ? (0.11 + rand() * 0.27) : (0.12 + Math.pow(rand(), 0.72) * 0.22))
+      : (0.04 + rand() * 0.14);
+    const radY = side > 0
+      ? (0.14 + rand() * 0.24)
+      : (0.09 + rand() * 0.19);
+    const cy = (rand() - 0.5) * (isWire ? 0.16 : 0.075);
+    bowArcs[i] = {
+      isWire,
+      side,
+      radX,
+      radY,
+      cy,
+      thick: isWire ? (0.0009 + rand() * 0.0017) : (0.0015 + rand() * 0.0042),
+      alpha: isWire ? (0.18 + rand() * 0.42) : (0.14 + rand() * 0.46),
+      phase: rand() * Math.PI * 2,
+      skew: (rand() - 0.5) * 0.35,
+      delay: isWire ? rand() * 0.45 : rand() * 0.75,
+      tilt: (rand() - 0.5) * (isWire ? 0.32 : 0.10),
+      amp: 0.002 + rand() * 0.011
+    };
+  }
+
+  // 460 velvety radial ink iris fibers (t=7.2..12.4s)
+  const IRIS_FIBERS = 460;
+  const irisFibers = new Array(IRIS_FIBERS);
+  for (let i = 0; i < IRIS_FIBERS; i++) {
+    const a = (i / IRIS_FIBERS) * Math.PI * 2 + (rand() - 0.5) * 0.035;
+    const isLight = rand() > 0.80;
+    irisFibers[i] = {
+      a,
+      r0: 0.46 + rand() * 0.10,   // normalized to iris radius (pupil edge ~0.48)
+      r1: 0.86 + rand() * 0.18,   // outer limbal edge (~0.98)
+      w: isLight ? (0.0014 + rand() * 0.002) : (0.0018 + rand() * 0.0052),
+      alpha: isLight ? (0.28 + rand() * 0.40) : (0.35 + rand() * 0.58),
+      bend: (rand() - 0.5) * 0.16,
+      light: isLight,
+      wave: rand() * Math.PI * 2
+    };
+  }
+
+  // 340 fine dust/lash charcoal stipples framing the upper & lower eyelids
+  const EYE_DUST = 340;
+  const eyeDust = new Array(EYE_DUST);
+  for (let i = 0; i < EYE_DUST; i++) {
+    const u = rand() * 2 - 1; // -1 left corner .. +1 right corner
+    const top = rand() > 0.42;
+    eyeDust[i] = {
+      u,
+      top,
+      off: (rand() - 0.15) * (top ? 0.055 : 0.048),
+      r: 0.0007 + rand() * 0.0024,
+      a: 0.16 + rand() * 0.58
+    };
+  }
+
+  // Helper: almond eyelid top & bottom Y functions for normalized u in [-1, 1]
+  function upperLidY(u) {
+    // Slightly peaks inward-left (-0.08) and tapers gracefully to sweeping corners
+    const base = -0.145 * Math.pow(Math.max(0, 1 - u * u), 0.95);
+    const sweep = u > 0.35 ? -0.025 * Math.pow((u - 0.35) / 0.65, 2) : 0.015 * Math.pow(Math.max(0, -u - 0.4) / 0.6, 2);
+    return base + sweep;
+  }
+  function lowerLidY(u) {
+    // Soft fuller curve below pupil
+    const base = 0.132 * Math.pow(Math.max(0, 1 - u * u), 0.95);
+    const tilt = -0.018 * u;
+    return base + tilt;
+  }
+
+  // =========================================================================
+  // 5. CANVAS 2D DRAWING — DUST -> SPINE -> WIREFRAME D -> RIBBON -> EYE
+  // =========================================================================
+  let picture = null; // grayscale copy of the person's image
+  if (IMAGE_FILE) {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'saturation';
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, c.width, c.height);
+      picture = c;
+    };
+    img.onerror = () => console.warn('Rasm topilmadi: ' + IMAGE_FILE);
+    img.src = IMAGE_FILE;
+  }
+
+  // Patches open one by one until the picture is whole, then fly into the eye
+  function drawPicture(W, H, t) {
+    const fill = smoothstep(6.6, 9.4, t);
+    const zoom = lerp(1, 6, easeInCubic((t - 10.2) / 2.3));
+    const k = Math.min(W / picture.width, H / picture.height) * 0.92;
+    const w = picture.width * k, h = picture.height * k;
+    const ex = (EYE_X - 0.5) * w, ey = (EYE_Y - 0.5) * h;
+    const move = smoothstep(10.2, 12.0, t);
+
+    ctx.save();
+    ctx.globalAlpha = 1 - smoothstep(11.65, 12.55, t);
+    ctx.translate(W * 0.5 + ex * (1 - move), H * 0.49 + ey * (1 - move));
+    ctx.scale(zoom, zoom);
+    ctx.translate(-ex, -ey);
+    if (fill < 1) {
+      const reach = Math.hypot(w, h) * 0.5;
+      ctx.beginPath();
+      for (let i = 0; i < 90; i++) {
+        const d = Math.sqrt(vnoise1(i * 7.3 + 2)) * reach;
+        const a = i * 2.39996;
+        const r = reach * 0.3 * clamp(fill * 2.2 - (i / 90), 0, 1);
+        const x = ex + Math.cos(a) * d, y = ey + Math.sin(a) * d;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.clip();
+    }
+    ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
+
+  function renderInkStage(W, H, t) {
+    // If WebGL failed, render fallback cosmos inside Canvas 2D
+    if (!program) {
+      drawBlackHoleFallback(W, H, t);
+    } else {
+      ctx.clearRect(0, 0, W, H);
+    }
+
+    // No Canvas 2D ink needed during pure deep space black hole (12.8..21.95s)
+    if (t > 12.7) return;
+
+    const S = Math.min(W, H);
+    const cx = W * 0.5;
+    const cy = H * 0.49;
+
+    // -----------------------------------------------------------------------
+    // Stage 1: Dust particles collapsing into dense vertical charcoal spine
+    // (visible strongly 0..4.5s, fading gently as ink ribbon turns into eye)
+    // -----------------------------------------------------------------------
+    if (t < 7.6) {
+      const dustAlphaGlobal = 1.0 - smoothstep(4.8, 7.5, t);
+      const collapseBase = smoothstep(0.0, 1.35, t);
+      const driftFade = smoothstep(2.0, 5.2, t);
+
+      ctx.fillStyle = '#111111';
+      for (let i = 0; i < DUST_COUNT; i++) {
+        const p = dustParticles[i];
+        const ct = easeInOutCubic(clamp((collapseBase - p.delay * 0.35) / 0.72, 0, 1));
+        const px = lerp(p.sx, p.lx, ct);
+        const py = lerp(p.sy, p.ly, ct);
+
+        // Subtle organic vertical breathing + horizontal drift once collapsed
+        const sway = Math.sin(t * 1.4 + p.ly * 14.0 + p.delay * 18.0) * 0.004 * (0.3 + ct);
+        // After t=5.4, softly follow the ribbon twist
+        const twist = smoothstep(5.4, 7.4, t);
+        const x0 = (px + sway) * W;
+        const y0 = py * H;
+        const ang = -twist * 0.92;
+        const rx = x0 * Math.cos(ang) - y0 * Math.sin(ang);
+        const ry = x0 * Math.sin(ang) + y0 * Math.cos(ang);
+
+        const a = p.a * dustAlphaGlobal * (1 - 0.35 * driftFade * (Math.abs(p.lx) < 0.015 ? 0 : 1));
+        if (a <= 0.02) continue;
+
+        ctx.globalAlpha = a;
+        const rad = p.r * S * (0.85 + 0.35 * ct);
+        ctx.fillRect(cx + rx - rad * 0.5, cy + ry - rad * 0.5, rad * 1.15, rad * 1.15);
+      }
+
+      // Solid velvety core spine intensifying from t=0.6..5.4s
+      const spineAlpha = smoothstep(0.45, 1.55, t) * (1 - smoothstep(5.2, 6.7, t));
+      if (spineAlpha > 0.01) {
+        const spineW = lerp(0.018, 0.072, smoothstep(1.3, 3.6, t)) * W;
+        const spineH = lerp(0.42, 0.39, smoothstep(1.5, 4.5, t)) * H;
+        const sg = ctx.createLinearGradient(cx, cy - spineH, cx, cy + spineH);
+        sg.addColorStop(0.0, 'rgba(12,12,12,0)');
+        sg.addColorStop(0.18, `rgba(12,12,12,${(0.35 * spineAlpha).toFixed(3)})`);
+        sg.addColorStop(0.5, `rgba(8,8,8,${(0.95 * spineAlpha).toFixed(3)})`);
+        sg.addColorStop(0.82, `rgba(12,12,12,${(0.35 * spineAlpha).toFixed(3)})`);
+        sg.addColorStop(1.0, 'rgba(12,12,12,0)');
+
+        const rg = ctx.createRadialGradient(cx, cy, spineW * 0.1, cx, cy, spineW * 1.65);
+        rg.addColorStop(0.0, `rgba(8,8,8,${(0.92 * spineAlpha).toFixed(3)})`);
+        rg.addColorStop(0.45, `rgba(14,14,14,${(0.55 * spineAlpha).toFixed(3)})`);
+        rg.addColorStop(1.0, 'rgba(14,14,14,0)');
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        const tiltSpine = -smoothstep(5.4, 7.2, t) * 0.85;
+        ctx.rotate(tiltSpine);
+        ctx.globalAlpha = 1;
+        ctx.scale(1, spineH / Math.max(spineW * 1.65, 1));
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(0, 0, spineW * 1.65, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Crisp dark axis filament
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tiltSpine);
+        ctx.fillStyle = sg;
+        ctx.globalAlpha = spineAlpha * 0.9;
+        ctx.fillRect(-spineW * 0.14, -spineH, spineW * 0.28, spineH * 2);
+        ctx.restore();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Stage 2: the line opens -> a black hole slowly appears, spins like an eye,
+    // drifts back, then returns while the eye picture fills in around it
+    // -----------------------------------------------------------------------
+    if (t >= 2.0 && t <= 8.6) {
+      const born = smoothstep(2.0, 4.8, t);
+      const back = smoothstep(4.6, 6.2, t) * (1 - smoothstep(6.6, 8.4, t));
+      const fade = born * (1 - smoothstep(7.6, 8.6, t));
+      const R = W * 0.215 * lerp(0.25, 1, born) * lerp(1, 0.45, back);
+      const spin = t * 0.5 + easeInCubic((t - 2) / 6.6) * 7;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#0c0c0c';
+
+      // Orbit strokes: the line bends around the hole
+      for (let i = 0; i < ARC_COUNT; i++) {
+        const q = bowArcs[i];
+        const rr = R * (1.02 + q.radX * 2.2);
+        const a0 = q.phase + spin * (0.5 + q.radY);
+        ctx.globalAlpha = q.alpha * fade * 0.75;
+        ctx.lineWidth = q.thick * S;
+        ctx.beginPath();
+        ctx.ellipse(0, q.cy * R, rr, rr * lerp(1.5, 0.55, born) * (1 + q.skew * 0.3),
+          q.tilt - back * 0.5, a0, a0 + born * (1.4 + q.radY * 5));
+        ctx.stroke();
+      }
+
+      // Iris-like spiral fibres and the dark core
+      ctx.rotate(spin);
+      for (let i = 0; i < IRIS_FIBERS; i++) {
+        const f = irisFibers[i];
+        ctx.globalAlpha = f.alpha * fade;
+        ctx.strokeStyle = f.light ? '#dddddd' : '#0a0a0a';
+        ctx.lineWidth = f.w * W;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(f.a) * R * f.r0, Math.sin(f.a) * R * f.r0);
+        ctx.quadraticCurveTo(
+          Math.cos(f.a + 0.5) * R * 0.85, Math.sin(f.a + 0.5) * R * 0.85,
+          Math.cos(f.a + 1.1) * R * f.r1 * 1.1, Math.sin(f.a + 1.1) * R * f.r1 * 1.1);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = '#030303';
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // -----------------------------------------------------------------------
+    // Stage 3: Detailed Charcoal Monochrome Human Eye -> Swirls into Vortex
+    // (t = 7.05s .. 12.6s)
+    // -----------------------------------------------------------------------
+    if (picture && t >= 6.6 && t <= 12.6) {
+      drawPicture(W, H, t);
+    } else if (t >= 7.05 && t <= 12.6) {
+      const eyeOpen = smoothstep(7.1, 8.95, t);     // eyelids smoothly open from narrow slit
+      const eyeDetail = smoothstep(7.45, 9.2, t);   // full razor detail by 00:09.2!
+      const swirlAmt = smoothstep(10.0, 12.35, t);  // iris begins swirling into vortex!
+      const morphTilt = -smoothstep(10.4, 12.25, t) * 0.56; // rotates diagonally matching 12.0s!
+      const morphZoom = lerp(1.0, 2.6, easeInCubic((t - 10.2) / 2.3));
+      const eyeFadeOut = 1.0 - smoothstep(11.65, 12.55, t);
+
+      if (eyeFadeOut <= 0.005) return;
+
+      const eyeW = W * 0.425 * morphZoom; // half-width of almond eye opening
+      const openScale = lerp(0.16, 1.0, eyeOpen) * (1.0 + 0.14 * swirlAmt);
+      const eyeH = W * morphZoom * openScale;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(morphTilt);
+      ctx.globalAlpha = eyeFadeOut;
+
+      // 1. Soft charcoal shadow cloud framing the eye outer corner
+      const outerHalo = ctx.createRadialGradient(0, 0, eyeW * 0.18, 0, 0, eyeW * 1.18);
+      outerHalo.addColorStop(0, 'rgba(20,20,20,0.06)');
+      outerHalo.addColorStop(0.55, 'rgba(15,15,15,0.025)');
+      outerHalo.addColorStop(1, 'rgba(15,15,15,0)');
+      ctx.fillStyle = outerHalo;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, eyeW * 1.25, eyeW * 0.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Clipped eye interior (sclera, velvety radial iris, obsidian pupil)
+      ctx.save();
+      ctx.beginPath();
+      const STEPS = 56;
+      for (let i = 0; i <= STEPS; i++) {
+        const u = -1 + (2 * i) / STEPS;
+        const x = u * eyeW;
+        const y = upperLidY(u) * eyeH;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = STEPS; i >= 0; i--) {
+        const u = -1 + (2 * i) / STEPS;
+        const x = u * eyeW;
+        const y = lowerLidY(u) * eyeH;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.clip();
+
+      // Crisp bright sclera with soft grey inner shading
+      const scleraG = ctx.createRadialGradient(0, 0, W * 0.16, 0, 0, eyeW * 1.05);
+      scleraG.addColorStop(0.0, 'rgba(255,255,255,1)');
+      scleraG.addColorStop(0.68, 'rgba(242,242,242,1)');
+      scleraG.addColorStop(1.0, 'rgba(198,198,198,1)');
+      ctx.fillStyle = scleraG;
+      ctx.fillRect(-eyeW * 1.2, -eyeW * 0.9, eyeW * 2.4, eyeW * 1.8);
+
+      // Iris geometry (synchronized with WebGL black hole horizon radius at 12.0s!)
+      const irisR = W * lerp(0.195, 0.235, swirlAmt) * morphZoom;
+      const pupilR = W * lerp(0.098, 0.118, swirlAmt) * morphZoom;
+
+      // Base soft dark iris disc gradient
+      const irisBase = ctx.createRadialGradient(0, 0, pupilR * 0.85, 0, 0, irisR * 1.06);
+      irisBase.addColorStop(0.0, 'rgba(6,6,6,0.98)');
+      irisBase.addColorStop(0.32, 'rgba(24,24,24,0.88)');
+      irisBase.addColorStop(0.76, 'rgba(58,58,58,0.68)');
+      irisBase.addColorStop(0.92, 'rgba(22,22,22,0.85)');
+      irisBase.addColorStop(1.0, 'rgba(25,25,25,0)');
+      ctx.fillStyle = irisBase;
+      ctx.beginPath();
+      ctx.arc(0, 0, irisR * 1.06, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 460 velvety radial charcoal iris fibers (twist progressively into black hole!)
+      ctx.lineCap = 'round';
+      for (let i = 0; i < IRIS_FIBERS; i++) {
+        const f = irisFibers[i];
+        const rStart = f.r0 * irisR;
+        const rEnd = f.r1 * irisR;
+        const rMid = (rStart + rEnd) * 0.5;
+        // Progressive logarithmic swirl matching frame 00:11.5 -> 00:12.0!
+        const twInner = swirlAmt * 0.45;
+        const twMid = swirlAmt * 1.15;
+        const twOuter = swirlAmt * 2.15;
+
+        const a0 = f.a + twInner;
+        const a1 = f.a + f.bend + twMid + Math.sin(t * 0.8 + f.wave) * 0.025;
+        const a2 = f.a + twOuter + f.bend * 1.4;
+
+        ctx.strokeStyle = f.light ? 'rgba(225,225,225,1)' : 'rgba(10,10,10,1)';
+        ctx.globalAlpha = f.alpha * eyeFadeOut * eyeDetail;
+        ctx.lineWidth = f.w * W * (0.8 + 0.5 * swirlAmt);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a0) * rStart, Math.sin(a0) * rStart);
+        ctx.quadraticCurveTo(
+          Math.cos(a1) * rMid, Math.sin(a1) * rMid,
+          Math.cos(a2) * rEnd, Math.sin(a2) * rEnd
+        );
+        ctx.stroke();
+      }
+
+      // Soft bright radial sheen ring inside iris (exact subtle texture from 00:09.5)
+      ctx.globalAlpha = eyeFadeOut * 0.24 * eyeDetail;
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = W * 0.012;
+      ctx.beginPath();
+      ctx.arc(0, 0, irisR * 0.67, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Pitch-black velvety pupil
+      ctx.globalAlpha = eyeFadeOut;
+      const pGrad = ctx.createRadialGradient(0, 0, pupilR * 0.62, 0, 0, pupilR * 1.14);
+      pGrad.addColorStop(0.0, '#020202');
+      pGrad.addColorStop(0.84, '#050505');
+      pGrad.addColorStop(1.0, 'rgba(5,5,5,0)');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, pupilR * 1.14, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Soft upper eyelid shadow falling over the top of the iris & sclera
+      ctx.globalAlpha = eyeFadeOut * 0.65 * (1.0 - swirlAmt * 0.6);
+      const lidShadow = ctx.createLinearGradient(0, -eyeH * 0.16, 0, eyeH * 0.03);
+      lidShadow.addColorStop(0, 'rgba(8,8,8,0.88)');
+      lidShadow.addColorStop(0.5, 'rgba(8,8,8,0.22)');
+      lidShadow.addColorStop(1, 'rgba(8,8,8,0)');
+      ctx.fillStyle = lidShadow;
+      ctx.fillRect(-eyeW * 1.1, -eyeH * 0.25, eyeW * 2.2, eyeH * 0.35);
+
+      ctx.restore(); // end eye clip
+
+      // 3. Expressive sumi-e / charcoal upper & lower eyelid ink strokes
+      const contourAlpha = eyeFadeOut * (1.0 - swirlAmt * 0.52);
+      ctx.globalAlpha = contourAlpha;
+      ctx.strokeStyle = '#0c0c0c';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Helper for tapered calligraphic stroke along an eyelid curve
+      const drawTaperedLid = (yFn, offsetY, maxThick, stretchX, passes) => {
+        for (let p = 0; p < passes; p++) {
+          const jitterY = (p - (passes - 1) * 0.5) * 0.004 * W;
+          const thickFactor = p === 0 ? 1.0 : 0.45;
+          ctx.globalAlpha = contourAlpha * (p === 0 ? 0.92 : 0.34);
+          for (let i = 0; i < 42; i++) {
+            const u0 = -1 + (2 * i) / 42;
+            const u1 = -1 + (2 * (i + 1)) / 42;
+            const um = (u0 + u1) * 0.5;
+            const taper = Math.sin(((um + 1) * 0.5) * Math.PI);
+            const w = (0.0012 + maxThick * Math.pow(Math.max(0, taper), 0.72)) * W * thickFactor;
+            ctx.lineWidth = w;
+            ctx.beginPath();
+            ctx.moveTo(u0 * eyeW * stretchX, yFn(u0) * eyeH + offsetY * W + jitterY);
+            ctx.lineTo(u1 * eyeW * stretchX, yFn(u1) * eyeH + offsetY * W + jitterY);
+            ctx.stroke();
+          }
+        }
+      };
+
+      // Sweeping dark upper lash line hugging top opening
+      drawTaperedLid(upperLidY, -0.003, 0.022, 1.02, 3);
+      // Expressive double crease above upper lid (iconic in frames 00:08–00:10!)
+      drawTaperedLid(u => upperLidY(u) - 0.056 * Math.sin(((u + 1) * 0.5) * Math.PI) * (0.72 + 0.35 * u), -0.012, 0.008, 0.92, 2);
+      // Graceful lower lid ink line with delicate gap (matches frame 00:09.500!)
+      drawTaperedLid(u => lowerLidY(u) + 0.012 * Math.sin(((u + 1) * 0.5) * Math.PI), 0.014, 0.016, 1.05, 3);
+
+      // Subtle charcoal lash fibers fanning along outer rim
+      ctx.globalAlpha = contourAlpha * 0.42;
+      ctx.lineWidth = 0.0016 * W;
+      for (let i = 0; i < 65; i++) {
+        const u = -0.85 + (i / 64) * 1.75;
+        const bx = u * eyeW;
+        const by = upperLidY(u) * eyeH;
+        const lLen = (0.025 + 0.055 * vnoise1(i * 1.9)) * W * (0.4 + 0.6 * Math.abs(u));
+        const la = -Math.PI * 0.5 + u * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(la) * lLen, by + Math.sin(la) * lLen * 0.72);
+        ctx.stroke();
+      }
+
+      // Stippled charcoal ink dust shadowing upper crease and lower lid
+      ctx.fillStyle = '#141414';
+      for (let i = 0; i < EYE_DUST; i++) {
+        const d = eyeDust[i];
+        const x = d.u * eyeW * 1.02;
+        const yBase = d.top ? upperLidY(d.u) * eyeH - 0.055 * W : lowerLidY(d.u) * eyeH + 0.016 * W;
+        const y = yBase + (d.top ? -d.off : d.off) * W;
+        const r = d.r * W;
+        ctx.globalAlpha = d.a * contourAlpha * eyeDetail * (1 - 0.4 * Math.abs(d.u));
+        ctx.fillRect(x - r * 0.5, y - r * 0.5, r, r);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // 6. RESIZE, RENDER LOOP & MINIMALIST CONTROLS
+  // =========================================================================
+  let artW = 360;
+  let artH = 490;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = artWrap.getBoundingClientRect();
+    artW = Math.max(10, Math.round(rect.width));
+    artH = Math.max(10, Math.round(rect.height));
+
+    glCanvas.width = Math.round(artW * dpr);
+    glCanvas.height = Math.round(artH * dpr);
+    inkCanvas.width = Math.round(artW * dpr);
+    inkCanvas.height = Math.round(artH * dpr);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (gl && program) {
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    }
+    updateCodeMetrics();
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  const scrub = document.getElementById('scrub');
+  const playBtn = document.getElementById('playBtn');
+  const timeLbl = document.getElementById('timeLbl');
+
+  let playing = true;
+  let animTime = 0;
+  let lastStamp = performance.now();
+
+  function formatTime(sec) {
+    const s = Math.floor(clamp(sec, 0, DURATION));
+    return `00:${String(s).padStart(2, '0')}`;
+  }
+
+  function renderFrame(t) {
+    if (gl && program) {
+      gl.useProgram(program);
+      gl.uniform2f(uResLoc, glCanvas.width, glCanvas.height);
+      gl.uniform1f(uTimeLoc, t);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    renderInkStage(artW, artH, t);
+    updateCodeTicker(t);
+
+    scrub.value = t.toFixed(2);
+    timeLbl.textContent = `${formatTime(t)} / 00:22`;
+  }
+
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - lastStamp) / 1000));
+    lastStamp = now;
+    if (playing) {
+      animTime = (animTime + dt) % DURATION;
+    }
+    renderFrame(animTime);
+    requestAnimationFrame(tick);
+  }
+
+  function setPlaying(next) {
+    playing = next;
+    stage.classList.toggle('paused', !playing);
+    playBtn.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;';
+    lastStamp = performance.now();
+  }
+
+  stage.addEventListener('click', (e) => {
+    if (e.target.closest('#hud')) return;
+    setPlaying(!playing);
+  });
+
+  playBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setPlaying(!playing);
+  });
+
+  scrub.addEventListener('input', (e) => {
+    animTime = parseFloat(e.target.value) || 0;
+    renderFrame(animTime);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      setPlaying(!playing);
+    } else if (e.key === 'r' || e.key === 'R') {
+      animTime = 0;
+      renderFrame(0);
+    }
+  });
+
+  // Start animation loop
+  renderFrame(0);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
